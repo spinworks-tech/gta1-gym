@@ -1,0 +1,126 @@
+# RAM map, illustrated
+
+This page lists every game-state value the environment can read. For each one it gives the address and the evidence that the address is correct. Each screenshot is a real frame shown at 2×. The caption bar underneath shows the RAM values read **in that same frame**, so you can check the address against what is on screen.
+
+All addresses are PS1 virtual addresses. To get the offset into `env.ram`, subtract `0x80000000` or mask with `& 0x1FFFFF`. Positions marked 16.16 are fixed point: `world = raw * 1.52587890625e-05`. The machine-readable copy is [`config/ram_map.json`](../config/ram_map.json). Text buffers are in [`gta1env/text.py`](../gta1env/text.py).
+
+How each address was found: compare RAM across conditions, then **write** each candidate and see whether the game obeys. [`ram-writes.md`](ram-writes.md) explains why a value you can read back is not necessarily one the game uses.
+
+## Summary
+
+| what | address | type | values | status |
+|---|---|---|---|---|
+| `score` | `0x8002C2F0` | u32 | HUD dollars | authoritative |
+| `lives` | `0x8002C446` | u16 | 4 at start, −1 per death; arrests don't change it | authoritative |
+| `wanted` | `0x8002C358` | u8 | 0–4 | authoritative |
+| `ctrl_mode` | `0x8002C3F0` | u8 | **0 in a vehicle, 2 on foot** | read-only use |
+| `player_x/y` | `0x8002C96C/70` | i32 16.16 | on-foot position; **frozen while in a vehicle** | writable (teleports) |
+| `ctrl_x/y` | `0x8002C304/08` | i32 | position of whatever is controlled, car included | derived |
+| `target_x/y` | `0x800442E0/E4` | i32 16.16 | where the yellow arrow points | rewritten every frame |
+| `mission_stage` | `0x8001A000` | u8 | phase byte, not monotonic | read |
+| `no_job` | `0x8001A068` | u8 | 1 before the first job | read |
+| `mission_timer_hud` | `0x80044A80` | u16 | seconds on the job countdown, 0 = none | **display copy** |
+| `ammo_pistol` | `0x8002C451` | u8 | rounds; cleared on death *and* arrest | authoritative |
+| status banner | `0x8004431C` | C string(s) | `"WASTED!"`, `"MISSION"`+`"FAILED!"` | text |
+| brief | `0x800444DC` | C string | message box; arrests write `"Criminal Record …"` | text |
+
+`info["status_banner"]` reports the status banner, joined as `"MISSION FAILED!"`.
+
+## Start of game
+
+![start](images/ram/start_no_job.png)
+
+The player starts on foot with no job. The yellow arrow points at the row of South Park phones. `target_x/y` holds the middle of that row, (7935, 8736), not any one phone. `mission_stage` is 4 and `no_job` is 1.
+
+## Wanted level
+
+![wanted 4](images/ram/wanted_4.png)
+
+Writing `wanted = 4` lights all four police heads on the HUD. `0x80019FE4` is a display copy that follows it. Writing the value on its own brings no police. When it is held at 4 while the player carjacks, police arrest the player (see *Busted*). A death or an arrest resets it to 0.
+
+## In a vehicle or on foot
+
+| in a vehicle | on foot |
+|---|---|
+| ![in car](images/ram/in_vehicle.png) | ![on foot](images/ram/on_foot.png) |
+
+`ctrl_mode` at `0x8002C3F0` reads **0 in a vehicle and 2 on foot**. No other value was ever seen. Evidence:
+
+- Toggling in and out of Jimmy's car four times, the byte tracked every change. Other bytes that changed belonged to that car's own record (`0x8001C1xx`), so they don't generalise to other vehicles.
+- It was checked against an independent test over ~40k steps of random play from two seeds, which included carjacking other cars. On foot, `ctrl` equals `player` (within 4 units). In a car, `player` freezes while `ctrl` moves away from it (more than 40 units apart). The byte agreed with this on 99.6% of steps where the test gave an answer. The ~120 disagreements are the frames while the player is climbing in or out.
+- `0x8002C8F8` looked like a candidate in the toggle test but also takes the value 3 during play, so it is an action state, not this flag.
+
+This matters for rewards. **`player_x/y` stop updating in a vehicle**, so any movement term must read `ctrl_x/y`. `ctrl_mode` also lets the reward ignore the position jump when the player gets in or out, which is the jump run 2 exploited.
+
+## Wasted (death)
+
+| banner | respawn |
+|---|---|
+| ![wasted](images/ram/wasted.png) | ![respawn](images/ram/wasted_respawn.png) |
+
+- `lives` drops by 1 while the banner is up. The env already uses this to detect death.
+- The status banner at `0x8004431C` reads `"WASTED!"`.
+- Wanted resets to 0 and all ammo is cleared.
+- The player respawns at a hospital. Two were seen: **(8608, 12640)** in South Ardler and **(11488, 10016)**.
+
+In random play, most deaths are trains on the elevated railway, plus drowning and getting hit by traffic.
+
+## Busted (arrest)
+
+| banner | police station |
+|---|---|
+| ![busted](images/ram/busted.png) | ![station](images/ram/busted_station.png) |
+
+An arrest is **not a death**: `lives` does not change. These were observed:
+
+- The "BUSTED!" banner is drawn without going through the status-banner string, which stays empty. No RAM byte was found that is set only during an arrest.
+- Wanted resets to 0 and all ammo is cleared.
+- The player is moved to a police station. Three were seen: **(5984, 14880)**, **(1628, 2464)**, **(8996, 672)**.
+- The brief shows `"Criminal Record <crime>-<count>."`. Seen so far: `Carjacking`, `Hit 'n' Run`.
+
+**To detect an arrest:** the controlled position jumps more than ~1000 units while `lives` stays the same, and the brief starts with `"Criminal Record"`. The env's `respawn_distance` fallback (a jump ≥ 1500) already treats arrests as deaths. The police stations were at least 4,600 units from where the arrests happened.
+
+Arrests were found with wanted held at 4 and a random on-foot policy that mostly walks and shoots. 4 of 6 seeds were arrested, every time while carjacking.
+
+## Job 1, start to finish
+
+| accepted | in Jimmy's car |
+|---|---|
+| ![accepted](images/ram/job1_accepted.png) | ![in car](images/ram/job1_in_car.png) |
+
+| delivered | follow-up countdown |
+|---|---|
+| ![delivered](images/ram/job1_delivered.png) | ![timer](images/ram/job1_timer.png) |
+
+| mission failed | back to the phones |
+|---|---|
+| ![failed](images/ram/job1_failed.png) | ![after](images/ram/job1_after_fail.png) |
+
+| event | `mission_stage` | `target_x/y` | score |
+|---|---|---|---|
+| no job | 4 | (7935, 8736) phones | 0 |
+| accept at phone (7855, 8722) | 3 | (10720, 6240) Jimmy's car | 0 |
+| enter Jimmy's car | 2 | (7328, 6688) Dulli's garage | +5000 |
+| drive into the garage | 3 | → (7008, 7776) subway phone | **+20000** |
+| follow-up countdown reaches 0 | 2 | (7935, 8736) phones | — |
+
+- In the delivered frame, the HUD is still counting up (15000) while RAM already holds 25000. The arrow target updates a few frames later.
+- **A completed job shows no banner.** The score jump is the only success signal.
+- A failure shows `"MISSION"` / `"FAILED!"` in the status banner.
+
+### The countdown
+
+The follow-up ("talk to Jimmy at the South West Park subway") starts an on-screen timer about 240 steps after delivery. It starts at 18 and goes down by 1 roughly every 19 steps. The job fails at step 600.
+
+- `mission_timer_hud` at `0x80044A80` is the **HUD copy**. Setting it to 60 makes the HUD count on until step 1515, but the job still failed at step 600. It is good as an observation ("seconds left") and does nothing as a control.
+- The value the game actually checks lives in mission-script state at `0x800354E4` (int32). The low half moves forward like a script program counter (`0x5A…0xB6`). The high half, `0x800354E6`, is a working register the script waits on. Setting it to 60 moved the failure from step 600 to step 2321. That register holds other things at other points in the script, so use it only for diagnostics. Don't treat it as a general timer.
+
+## Still unknown
+
+- How `jobs_done` (`0x8002C44D`) behaves after more than one completion.
+- A byte that is set only during an arrest.
+- Whether a natural (unforced) wanted level gets you arrested in situations other than carjacking.
+
+## Reproducing the screenshots
+
+The frames come from the savestates in `config/mission_states/` (gitignored, made from your own disc). The arrest and death frames come from a boot with cheat bit `0x10` (max wanted) set during the boot script, played with fixed seeds. All captions are read from RAM when the frame is taken, not typed by hand.

@@ -42,6 +42,13 @@
       "signed": false,
       "size": 2
     },
+    "ctrl_mode": {
+      "address": 2147664880,
+      "note": "0 = in a vehicle, 2 = on foot; agreed with the player/ctrl position test on 99.6% of ~40k random-play steps, misses are the enter/exit animation frames",
+      "scale": 1.0,
+      "signed": false,
+      "size": 1
+    },
     "ctrl_x": {
       "address": 2147664644,
       "note": "world x of whatever the player controls (on foot or the car), integer units; derived (writes don't stick). Unlike player_x, it keeps updating while driving",
@@ -83,6 +90,13 @@
       "scale": 1.0,
       "signed": false,
       "size": 1
+    },
+    "mission_timer_hud": {
+      "address": 2147764864,
+      "note": "seconds left on the on-screen job countdown, 0 when none; display copy only -- writing it changes the HUD, not when the job fails",
+      "scale": 1.0,
+      "signed": false,
+      "size": 2
     },
     "no_job": {
       "address": 2147590248,
@@ -128,7 +142,7 @@
     },
     "wanted": {
       "address": 2147664728,
-      "note": "wanted level 0-4 (HUD police heads); 4 under max-wanted cheat bit; writing it sets the HUD (0x80019FE4 follows); natural rise from crime not yet observed",
+      "note": "wanted level 0-4 (HUD police heads); 4 under max-wanted cheat bit; writing it sets the HUD (0x80019FE4 follows). Pinned at 4, police arrest the player when they carjack (BUSTED). Resets to 0 on death or arrest",
       "scale": 1.0,
       "signed": false,
       "size": 1

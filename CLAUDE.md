@@ -2,8 +2,9 @@
 
 Working notes for this repo: what the game is, what is known about its
 memory, and which mistakes have already been made so they are not made
-again. Read `README.md` for setup and `docs/ram-writes.md` for the
-probing technique.
+again. Read `README.md` for setup, `docs/ram-writes.md` for the
+probing technique, and `docs/ram-map.md` for every known address with a
+screenshot of the state it describes.
 
 ## What this project is
 
@@ -79,6 +80,8 @@ subtract the `0x80000000` base.
 | brief kind | `0x8001A00C` | `0x1A00C` | uint32 |
 | centre text | `0x800448C8` | `0x448C8` | C string |
 | district banner | `0x800443CC` | `0x443CC` | C string |
+| `ctrl_mode` | `0x8002C3F0` | `0x2C3F0` | u8; **0 in a vehicle, 2 on foot** |
+| status banner | `0x8004431C` | `0x4431C` | C strings: `WASTED!`, `MISSION`+`FAILED!` |
 
 Coordinates are 16.16 fixed point: `world = raw * 1.52587890625e-05`.
 Observed play sits around x 5000–9000, y 7000–11000.
@@ -108,6 +111,13 @@ gitignored):
 | drive it into Dulli's garage, east face of the block at (7396, 6697), front-first heading west | 3 | **+20000** |
 | timed follow-up ("talk to Jimmy at the South West Park subway") expires after ~600 steps | 2 | — |
 
+The follow-up countdown shows on the HUD from about step 240.
+`mission_timer_hud` (`0x80044A80`, u16 seconds) is only a **display copy**:
+writing it doesn't change when the job fails. The value the game checks
+is a mission-script register at `0x800354E6`, and its meaning changes
+from job to job. A completed job shows no banner; a failed one writes
+`MISSION FAILED!` to the status banner.
+
 After that, three park phones are live: the finished job's phone is gone.
 **Job pay arrives as score**, so the existing score term already rewards
 finishing a job; nothing extra is needed to detect completion.
@@ -115,7 +125,14 @@ finishing a job; nothing extra is needed to detect completion.
 **`player_x/y` freeze while in a vehicle.** They are the on-foot
 position; `ctrl_x/y` follow the car. The movement rewards in runs 1–2
 read `player_x/y` — check this against the `enter_exit` exploit before
-the next run.
+the next run. `ctrl_mode` tells you which case applies.
+
+**Death vs. arrest.** Death: `lives` −1, status banner `WASTED!`, respawn
+at a hospital. Arrest ("BUSTED!"): `lives` **unchanged**, wanted → 0, ammo
+cleared, teleport to a police station, brief `"Criminal Record …"`. No
+byte was found that is set only during an arrest. Only the position-jump
+fallback (`respawn_distance`) catches arrests today. Writing `wanted`
+doesn't bring police on its own; held at 4, it gets carjackers arrested.
 
 ### Moving a car (diagnostics only)
 
@@ -150,7 +167,8 @@ should not pay the jump.
 
 ### Still unknown
 
-How `jobs_done` behaves past one completion.
+How `jobs_done` behaves past one completion. A byte that is set only
+during an arrest.
 
 ### RAM is writable, and that is a research tool
 

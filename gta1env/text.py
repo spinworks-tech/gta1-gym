@@ -16,6 +16,11 @@ executable, so stable across savestates):
 
 The banner at 0x800443CC shows the district name when entering one, and
 the vehicle name when getting into a car ("Southwest Park", "Penetrator").
+
+The big status banner at 0x8004431C holds "WASTED!" while the death
+banner is up and "MISSION" / "FAILED!" (two consecutive C strings) when a
+job fails. "BUSTED!" is drawn without passing through it, and a completed
+job shows no banner at all -- see docs/ram-map.md.
 """
 
 import json
@@ -29,6 +34,7 @@ BRIEF_KIND = 0x8001A00C
 BRIEF_TIMER = 0x8001A004
 CENTRE_TEXT = 0x800448C8
 BANNER_TEXT = 0x800443CC
+STATUS_TEXT = 0x8004431C
 
 MISSION_COMPLETE = 2500
 MISSION_FAILED = 2501
@@ -42,6 +48,14 @@ def _cstr(ram, addr, n=256):
     off = addr - RAM_BASE
     raw = bytes(ram[off:off + n])
     return raw.split(b"\0", 1)[0].decode("latin-1")
+
+
+def _status(ram):
+    """The big centre banner: "WASTED!", "MISSION FAILED!", or ""."""
+    first = _cstr(ram, STATUS_TEXT, 16)
+    if first == "MISSION":
+        return first + " " + _cstr(ram, STATUS_TEXT + len(first) + 1, 16)
+    return first
 
 
 def _u32(ram, addr):
@@ -102,7 +116,8 @@ class MessageReader:
                "message_on": bool(on),
                "message_kind": _u32(ram, BRIEF_KIND) if on else -1,
                "centre_message": centre,
-               "banner": _cstr(ram, BANNER_TEXT, 64)}
+               "banner": _cstr(ram, BANNER_TEXT, 64),
+               "status_banner": _status(ram)}
         new = []
         pb, pon = self._prev["brief"]
         if on and (not pon or brief != pb):
