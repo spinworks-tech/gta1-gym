@@ -134,9 +134,11 @@ Arrests were found with wanted held at 4 and a random on-foot policy that mostly
 |---|---|
 | ![delivered](images/ram/job1_delivered.png) | ![timer](images/ram/job1_timer.png) |
 
-| driven into Dulli's garage | |
+| approaching the garage | driven into Dulli's garage |
 |---|---|
-| ![garage](images/ram/garage_delivered.png) | The car (record at `0x8001C258/5C`, 16.16) entered front-first, heading west. `jobs_done` goes 0 → 1 and score jumps by 20000. |
+| ![door](images/ram/garage_door.png) | ![garage](images/ram/garage_delivered.png) |
+
+When the car reaches about (7560–7600, 6738), just east of the garage, the brief shows an info hint (the "i" icon, not the phone): *"Wait for the garage door to open before attempting to drive into the building."* The car (its record is at `0x8001C258/5C`, 16.16) has to drive in front-first, heading west. Then `jobs_done` goes 0 → 1 and the score jumps by 20000.
 
 | mission failed | back to the phones |
 |---|---|
