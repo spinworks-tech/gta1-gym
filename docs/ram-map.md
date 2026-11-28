@@ -32,6 +32,48 @@ How each address was found: compare RAM across conditions, then **write** each c
 
 The player starts on foot with no job. The yellow arrow points at the row of South Park phones. `target_x/y` holds the middle of that row, (7935, 8736), not any one phone. `mission_stage` is 4 and `no_job` is 1.
 
+## The phones
+
+| the phone row | answering a phone |
+|---|---|
+| ![phone row](images/ram/phone_row.png) | ![answer](images/ram/phone_answer.png) |
+
+The four job phones are booths at y ≈ 8722, x ≈ 7855 / 7919 / 7983 / 8047. Each has a red marker above it while it is live. Standing on one accepts its job: the brief shows the job text, `mission_stage` changes 4 → 3, `no_job` changes 1 → 0, and the markers disappear.
+
+**Near the row, the target cycles through the phones.** From far away, `target_x/y` holds the row midpoint (7935, 8736). Within about 200 units of the row (cycling at 200, none at 225, measured straight south of the row) it steps through the four booths, moving every ~10 steps, at x = 7840, 7904, 7968, 8032 (each phone's x − 15). A reward on the change in distance to the target will see these jumps of up to 192 units, which the agent didn't cause, so the reward must not pay them.
+
+![pager](images/ram/pager.png)
+
+The message at (6100, 9575) is a **pager advert**, not a phone. *"YOU WANT YOUR JOB AT PIZZA SHED BACK?"* appears in the centre channel (`0x800448C8`), and no job starts: `mission_stage` stays 4.
+
+## Teleporting the player
+
+| before | after writing `player_x += 400` |
+|---|---|
+| ![before](images/ram/teleport_before.png) | ![after](images/ram/teleport_after.png) |
+
+Writing `player_x/y` really moves the player: the scene changes and `ctrl_x/y` follows. It is for diagnostics and making start states only. See [`ram-writes.md`](ram-writes.md).
+
+## District banner
+
+![district](images/ram/district_banner.png)
+
+`0x800443CC` holds the district name for a few seconds after you enter a district ("Southwest Park", "Bulldog", …). It shows the vehicle name when you get into a car, and the coordinates when cheat bit `0x8` is set.
+
+## Cheat flags
+
+`cheat_flags` at `0x80026D84` is read **at level load**. Each frame below comes from a boot where one bit was forced on every frame of the boot script. Writing the flags mid-level freezes the game on the opening brief.
+
+| `0x1`: 99 lives | `0x2`: weapons, ammo, armor | `0x4`: score 9,999,990 |
+|---|---|---|
+| ![0x1](images/ram/cheat_0001.png) | ![0x2](images/ram/cheat_0002.png) | ![0x4](images/ram/cheat_0004.png) |
+
+| `0x8`: coords in the banner | `0x20`: 5× bonus |
+|---|---|
+| ![0x8](images/ram/cheat_0008.png) | ![0x20](images/ram/cheat_0020.png) |
+
+The coordinates are world ÷ 64, the map's block grid: (106, 119) is world (6792, 7648). The other bits, not shown: `0x10` maximum wanted, `0x40`–`0x400` unlock levels one at a time, `0x800` unlocks all levels, `0x2000` no police. Public cheat guides label these bits wrongly. The list here was checked bit by bit.
+
 ## Wanted level
 
 ![wanted 4](images/ram/wanted_4.png)
@@ -91,6 +133,10 @@ Arrests were found with wanted held at 4 and a random on-foot policy that mostly
 | delivered | follow-up countdown |
 |---|---|
 | ![delivered](images/ram/job1_delivered.png) | ![timer](images/ram/job1_timer.png) |
+
+| driven into Dulli's garage | |
+|---|---|
+| ![garage](images/ram/garage_delivered.png) | The car (record at `0x8001C258/5C`, 16.16) entered front-first, heading west. `jobs_done` goes 0 → 1 and score jumps by 20000. |
 
 | mission failed | back to the phones |
 |---|---|

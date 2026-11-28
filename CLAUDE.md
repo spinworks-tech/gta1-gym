@@ -153,7 +153,7 @@ in five states:
 
 | state | target |
 |---|---|
-| no job | (7935, 8736) — the middle of the phone row |
+| no job | (7935, 8736) — the middle of the phone row; within ~200 units it cycles through the four booths every ~10 steps |
 | job 1 accepted | (10720, 6240) — Jimmy's car |
 | in Jimmy's car | (7328, 6688) — Dulli's garage |
 | follow-up offered | (7008, 7776) — the South West Park subway phone (triangulated 7014, 7756) |
