@@ -41,6 +41,7 @@ defaults:
       repeat: 4
       use_seed: True
       use_logdir: True     # per-episode stats.jsonl in logdir/env<i>/
+      trace: False         # per-step trace.jsonl too (diagnostics)
       # Start states (gitignored, made from your own disc), path:weight.
       # Half the episodes start at the game's opening, the rest at later
       # legs of job 1 so those legs get practice before the first is

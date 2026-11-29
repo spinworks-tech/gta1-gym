@@ -10,11 +10,18 @@ are all set to zero). See learning/dreamer-cdp/README.md for the design;
 addresses and evidence in docs/ram-map.md.
 
 Reward per step:
-  shape_scale * (phi(s') - phi(s)),  phi(s) = -dist(ctrl, goal)
-      Both endpoints use the CURRENT goal, so a goal change (new objective)
-      pays nothing, and any closed loop through the same positions nets
-      exactly zero -- vibrating, enter_exit toggling, circling all earn 0.
-      Position is ctrl_x/y, which follows the car; player_x/y freeze in it.
+  shape_scale * progress   paid only when the distance from ctrl_x/y to a
+      goal reaches a new minimum for that goal this episode. Goals are told
+      apart by position (within GOAL_MATCH units = the same goal, which may
+      drift, e.g. a rolling car). A new goal sets its baseline and pays
+      nothing. So no loop can pay, a goal that rides along with the agent
+      (Jimmy's car is the target while you sit in it) pays nothing, and
+      each goal pays at most its starting distance.
+      Run 1 used phi(s') - phi(s) against the CURRENT goal instead; the
+      policy farmed it (shaping 302 vs ~145 possible) by driving with
+      itself as the goal and by exit/enter flips between car and garage.
+      True potential shaping fails too: getting out next to the car jumps
+      phi from -dist(garage) to ~0. See README.
   + score_scale * score delta     (job pay arrives as score)
   - failed_penalty                 on "MISSION FAILED!" appearing
   - death_penalty                  on death (lives -1) or arrest; both end
@@ -49,6 +56,7 @@ ROW_RADIUS = 250.0
 ZONE_OFFSET = (-12.0, 12.0)
 REQUIRED = ('ctrl_x', 'ctrl_y', 'ctrl_mode', 'heading', 'target_x', 'target_y', 'score',
             'lives', 'wanted', 'no_job', 'mission_stage', 'mission_timer_hud')
+GOAL_MATCH = 128.0        # goals closer than this are the same goal
 ENTER_EXIT = 12           # action index, logged as a fraction per episode
 STAGES = 8                # mission_stage one-hot size (values 2-4 seen)
 MESSAGE_GROUPS = ('NON_INT', 'MISSION1')   # level 1; others -> "other"
@@ -61,7 +69,7 @@ class GTA1(embodied.Env):
       self, task, size=(64, 64), length=4500, repeat=4, starts=(),
       shape_scale=2e-2, score_scale=1e-2, failed_penalty=1.0,
       death_penalty=1.0, arrest_distance=1500.0, noop_max=30,
-      sticky=0.0, logdir=None, seed=None):
+      sticky=0.0, logdir=None, trace=False, seed=None):
     """starts: 'path:weight' strings, paths relative to the repo and
     globs allowed; a glob's weight is split evenly over its files. Empty
     uses gta1env's default boot state.
@@ -93,6 +101,7 @@ class GTA1(embodied.Env):
     self._logdir = logdir and elements.Path(logdir)
     self._logdir and self._logdir.mkdir()
     self._ep = None
+    self._trace = trace   # per-step trace.jsonl in logdir (diagnostics)
     self._shape_scale = shape_scale
     self._score_scale = score_scale
     self._failed_penalty = failed_penalty
@@ -171,6 +180,8 @@ class GTA1(embodied.Env):
       obs, info = self._env.reset()
       self._start_score = info.get('score', 0)
       self._prev = self._parse(info)
+      self._goals = []         # [goal position, best distance] this episode
+      self._progress(self._prev)
       self._ep = dict(
           start=self._env.boot_state_names[self._env._boot_index],
           length=0, ret=0.0, shaping=0.0, enter_exit=0, in_vehicle=0,
@@ -182,10 +193,7 @@ class GTA1(embodied.Env):
     obs, _, dead, truncated, info = self._env.step(act)
     prev, cur = self._prev, self._parse(info)
 
-    # Shaping: both endpoints against the current goal.
-    shaping = self._shape_scale * (
-        self._dist(prev['pos'], cur['goal']) -
-        self._dist(cur['pos'], cur['goal']))
+    shaping = self._shape_scale * self._progress(cur)
     dscore = cur['score'] - prev['score']
     reward = shaping
     if abs(dscore) < 1e6:
@@ -209,6 +217,17 @@ class GTA1(embodied.Env):
       ep['accepted_at'] = ep['length']
     ep['max_stage'] = max(ep['max_stage'], int(info.get('mission_stage', 0)))
     ep['min_goal_dist'] = min(ep['min_goal_dist'], self._dist(cur['pos'], cur['goal']))
+    if self._trace and self._logdir:
+      st = self._env._read_state()
+      with open(self._logdir / 'trace.jsonl', 'a') as fh:
+        fh.write(json.dumps(dict(
+            t=ep['length'], a=act, pos=cur['pos'], goal=cur['goal'],
+            target=(round(st.get('target_x', 0)), round(st.get('target_y', 0))),
+            mode=st.get('ctrl_mode'), stage=st.get('mission_stage'),
+            no_job=st.get('no_job'), lives=st.get('lives'),
+            score=cur['score'], shaping=round(shaping, 4),
+            r=round(reward, 4), dead=bool(dead), arrested=bool(arrested),
+            msg=self._env._msg.get('message', '')[:40])) + '\n')
     if self._done and self._logdir:
       self._write_stats(cur, dead, arrested, truncated)
     return self._obs(
@@ -231,6 +250,18 @@ class GTA1(embodied.Env):
     return dict(
         pos=pos, goal=goal, score=int(info.get('score', 0)),
         failed='FAILED' in status, wasted='WASTED' in status)
+
+  def _progress(self, cur):
+    """Units of new closest approach to the current goal (>= 0)."""
+    d = self._dist(cur['pos'], cur['goal'])
+    for entry in self._goals:
+      if self._dist(entry[0], cur['goal']) <= GOAL_MATCH:
+        entry[0] = cur['goal']
+        gain = max(0.0, entry[1] - d)
+        entry[1] = min(entry[1], d)
+        return gain
+    self._goals.append([cur['goal'], d])
+    return 0.0
 
   @staticmethod
   def _dist(a, b):
