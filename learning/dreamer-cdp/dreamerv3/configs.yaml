@@ -35,6 +35,21 @@ defaults:
     minecraft: {size: [64, 64], break_speed: 100.0, logs: False, length: 36000}
     dmc: {size: [64, 64], repeat: 1, proprio: True, image: True, camera: -1}
     loconav: {size: [64, 64], repeat: 1, camera: -1}
+    gta1:
+      size: [64, 64]
+      length: 4500
+      repeat: 4
+      use_seed: True
+      use_logdir: True     # per-episode stats.jsonl in logdir/env<i>/
+      # Start states (gitignored, made from your own disc), path:weight.
+      # Half the episodes start at the game's opening, the rest at later
+      # legs of job 1 so those legs get practice before the first is
+      # solved. Evaluate on config/boot.state alone.
+      starts:
+        - config/boot.state:0.35
+        - config/boot_states/*.state:0.15
+        - config/mission_states/job1_accepted.state:0.25
+        - config/mission_states/job1_in_car.state:0.25
 
   replay:
     size: 5e6
@@ -198,6 +213,17 @@ loconav:
   task: loconav_ant_maze_m
   env.loconav.repeat: 1
   run.train_ratio: 256
+
+gta1:
+  <<: *size12m
+  task: gta1_state
+  replay.size: 1e6
+  # debug False is required: debug True builds every env in ONE process,
+  # and a libretro core holds global state (one core per process).
+  run: {steps: 1e6, envs: 4, train_ratio: 32, log_every: 60, debug: False}
+  # float32: 6% faster than bfloat16 on Pascal, and bfloat16 inputs
+  # quantise position to ~32 world units.
+  jax.compute_dtype: float32
 
 multicpu:
   batch_size: 12

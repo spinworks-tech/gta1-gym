@@ -19,3 +19,6 @@ scope>=0.4.4
 tqdm
 # GTA1Sim: cuDNN >= ~9.10 fails every conv on Pascal (GTX 1050 Ti, status 5003); 9.5.1 matches torch 2.6
 nvidia-cudnn-cu12==9.5.1.17
+# GTA1Sim: gta1env needs these in this venv
+opencv-python-headless<4.11
+gymnasium

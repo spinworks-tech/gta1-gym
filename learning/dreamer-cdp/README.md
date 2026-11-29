@@ -40,24 +40,64 @@ PyTorch venv.
 
 The image is kept, but everything RAM and the disc already tell us goes in
 as an extra vector observation, which DreamerV3 encodes with an MLP and
-fuses with the CNN embedding (no architecture change):
+fuses with the CNN embedding (no architecture change). Addresses are in
+`config/ram_map.json`; evidence in `docs/ram-map.md`.
 
 | key | source |
 |---|---|
-| position, velocity | `player_x/y` and their step difference |
-| score delta | `score` |
-| lives | `0x8002C446` (from CodeBreaker codes) |
-| message id, on, kind | `gta1env/text.py`: id one-hot/embedding over the fixed string table |
-| objective direction | the yellow arrow (RGB 238,231,43): offset of its pixel mask from screen centre, plus a present flag |
-| first-phone vector | relative position to the known first phone (6100, 9575) |
+| position, velocity | `ctrl_x/y` (follows the car; `player_x/y` freeze in vehicles) and its step difference |
+| in vehicle | `ctrl_mode` `0x8002C3F0`: 0 in a vehicle, 2 on foot |
+| heading | `heading` `0x8002C97E` (1024 per turn, follows the car), as cos/sin, plus the goal direction *relative to the heading* (controls are tank-style) |
+| objective vector | `target_x/y` `0x800442E0/E4` (the arrow's target, 16.16) minus `ctrl_x/y`: direction + log distance |
+| score delta, lives, wanted | `score`, `lives`, `wanted` |
+| mission | `mission_stage`, `no_job`, `mission_timer_hud` (seconds left, 0 = none) |
+| message id, on, kind | `gta1env/text.py`: id embedded over the fixed string table |
+
+The arrow target replaces both the yellow-pixel detector and the
+hard-coded phone vector: it follows the objective through every job phase
+(phone row, car, garage, follow-up phone).
 
 Reward, from RAM, chosen to be unhackable by the moves that broke runs 1
 and 2:
 
-- potential-based shaping on distance to the current objective
-  (telescopes, so vibrating or toggling `enter_exit` nets nothing),
-- `mission_complete_reward` / `mission_failed_penalty` (message 2500/2501),
-- score delta.
+- potential-based shaping on distance from `ctrl` to the goal, with both
+  endpoints of each step measured against the *current* goal. So a new
+  objective pays nothing, and any closed loop through the same positions
+  nets exactly zero: vibrating, circling and `enter_exit` toggling all
+  earn 0. Nothing is gated on `ctrl_mode`: skipping the enter/exit snap
+  would make "exit lands you slightly farther away, walk back" farmable,
+- **except while `no_job == 1`**: within ~200 units of the phone row the
+  RAM target cycles through the four booths every ~10 steps (jumps up to
+  192 units the agent did not cause). There the goal is fixed instead to
+  the centre of the nearest booth's accept zone (32x32, south-west of the
+  corner `config/phones.json` lists), so the potential cannot move on its
+  own,
+- score delta (job pay arrives as score: +5000 entering Jimmy's car,
+  +20000 on delivery; completion shows no banner and no known RAM counter),
+- `mission_failed_penalty` on the `"MISSION FAILED!"` status banner,
+- scales: shaping 2e-2 per unit, score 1e-2 per dollar. Dreamer's reward
+  head has its first non-zero bin at ~0.17 and its return normaliser does
+  not scale up returns below 1; at 1e-3 a whole random episode returned
+  < 1. Now walking to the phones pays ~30 and job 1 pays 50 + 200,
+- death (lives −1) and arrest (position jump with lives unchanged, brief
+  `"Criminal Record …"`) both end the episode. Arrest is a `ctrl_x/y`
+  jump ≥ 1500 with lives unchanged (police stations were ≥ 4,600 units
+  from the arrest point).
+
+Start states (`env.gta1.starts`, `path:weight`): 35% `config/boot.state`,
+15% the policy-made `config/boot_states/`, 25% each `job1_accepted` and
+`job1_in_car`, so the later legs of job 1 get practice before the first
+is solved. Evaluate on `config/boot.state` alone. Each env writes one line
+per episode to `logdir/env<i>/stats.jsonl` (start, return, game score,
+whether a phone was answered, end reason, `enter_exit` fraction), so
+results can be compared by median and per start state.
+
+**Bug found in `gta1env`'s own death check** (now fixed there). It read
+`player_x/y`, which freeze in a vehicle: drive 616 steps from
+`job1_in_car.state`, get out, and the position jumps 1885 in one step, so
+the episode ended with the death penalty while `lives` stayed 4. Every PPO
+run so far trained under this. The adapter keeps its own check on
+`ctrl_x/y` so that deaths and arrests are logged separately.
 
 ## Plan
 
@@ -91,5 +131,34 @@ the bottleneck either way.
 
 - [x] vendored at `a851fa3`
 - [x] JAX GPU check: runs, numbers above
-- [ ] env adapter
-- [ ] first run
+- [x] env adapter: `embodied/envs/gta1.py`, tasks `gta1_state`,
+  `gta1_image`, `gta1_both`; config preset `--configs gta1`
+- [x] smoke run, `gta1_state` (2026-11-28): `--configs gta1 --run.envs 2
+  --batch_size 8 --batch_length 32`, 4000 env steps, exit 0. ~35 env
+  steps/s at `train_ratio 32` (so 1M steps ≈ 8 h locally), ~1100 trained
+  frames/s. Decoder probe losses falling as the model learns the vector
+  obs: `state` 11.2 → 1.0, `message` 6.0 → 1.2, `stage` 2.0 → 0.24. No
+  episode finished yet (4500-step episodes), so no score.
+- [x] pre-run review (2026-11-28), measured; fixed in the adapter/config:
+  - goal was each booth's corner, not its 32x32 accept zone; now the
+    zone centre (6 units short of the old goal from north or east did
+    nothing, now accepts);
+  - `0x8002C44D` (was `jobs_done`) is not a job counter: it flips 1/255
+    with the controller input. Removed from the obs and renamed
+    `unk_2C44D` in the RAM map; `log/job_accepted` (`1 - no_job`)
+    replaces it;
+  - `run.debug: True` (upstream default) builds all envs in one process,
+    which libretro cannot do; the 2-env smoke run above was made that way
+    and its numbers are not trustworthy. `--configs gta1` now sets
+    `debug: False` and `float32`;
+  - rerun with 4 envs, batch 16 x 64, 300-step episodes: no OOM on 4 GB,
+    24 episodes, ~47 env steps/s (1M steps ≈ 6 h), float32 6% faster.
+  - random play through the adapter, 6 x 4500 steps: shaping sum equals
+    the potential change exactly in every episode; largest one-step move
+    58 units (arrest threshold 1500); no deaths; nobody reached a phone
+    (closest 784 units); |reward| p90 0.004 per step.
+- [x] review follow-ups (2026-11-28): reward scales 20x / 10x; heading
+  found (`0x8002C97E`, write-verified) and in the obs, now 20 dims;
+  weighted start states; per-episode `stats.jsonl`; `gta1env` death
+  check fixed with a test; `jobs_done` docs corrected.
+- [ ] first real run, `gta1_state`
