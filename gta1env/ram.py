@@ -221,8 +221,17 @@ class RewardShaper:
             dx = state["player_x"] - self.prev.get("player_x", 0.0)
             dy = state["player_y"] - self.prev.get("player_y", 0.0)
             moved = math.hypot(dx, dy)
-            if self.respawn_distance and moved >= self.respawn_distance:
-                dead = True            # teleported: respawned after dying
+            # The teleport test reads ctrl_x/y when the map has them.
+            # player_x/y freeze in a vehicle, so getting out after a long
+            # drive snaps them by the whole drive (measured: 1885 units
+            # after 616 steps from job1_in_car) and read as a death.
+            jump = moved
+            if "ctrl_x" in state and "ctrl_y" in state:
+                jump = math.hypot(
+                    state["ctrl_x"] - self.prev.get("ctrl_x", 0.0),
+                    state["ctrl_y"] - self.prev.get("ctrl_y", 0.0))
+            if self.respawn_distance and jump >= self.respawn_distance:
+                dead = True            # teleported: respawned or arrested
             elif self.distance_scale:
                 r += self.distance_scale * min(moved, self.max_step_distance)
         if "health" in state and state["health"] <= 0 < self.prev.get(

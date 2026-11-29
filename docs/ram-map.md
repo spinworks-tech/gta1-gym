@@ -16,6 +16,7 @@ How each address was found: compare RAM across conditions, then **write** each c
 | `ctrl_mode` | `0x8002C3F0` | u8 | **0 in a vehicle, 2 on foot** | read-only use |
 | `player_x/y` | `0x8002C96C/70` | i32 16.16 | on-foot position; **frozen while in a vehicle** | writable (teleports) |
 | `ctrl_x/y` | `0x8002C304/08` | i32 | position of whatever is controlled, car included | derived |
+| `heading` | `0x8002C97E` | u16 | 1024 per turn: 0 south, 256 east, 512 north, 768 west; follows the car when driving | authoritative on foot (writes turn the player) |
 | `target_x/y` | `0x800442E0/E4` | i32 16.16 | where the yellow arrow points | rewritten every frame |
 | `mission_stage` | `0x8001A000` | u8 | phase byte, not monotonic | read |
 | `no_job` | `0x8001A068` | u8 | 1 before the first job | read |
@@ -94,6 +95,15 @@ Writing `wanted = 4` lights all four police heads on the HUD. `0x80019FE4` is a 
 
 This matters for rewards. **`player_x/y` stop updating in a vehicle**, so any movement term must read `ctrl_x/y`. `ctrl_mode` also lets the reward ignore the position jump when the player gets in or out, which is the jump run 2 exploited.
 
+## Heading
+
+`heading` at `0x8002C97E`, 14 bytes after `player_y`, is the way the player faces: 1024 units per turn, 0 = south (+y), 256 = east (+x), 512 = north, 768 = west. As a world angle, `atan2(dy, dx) = 90° − 360°·v/1024`.
+
+- **Found** by turning a random amount, walking forward, and matching the direction moved (from `ctrl_x/y`) against every 2-byte value in RAM under several periods. Over 80 headings it fit with 0.9998 (1.0 is exact); nothing else came close (0.36).
+- **Verified by writing it**: writing 0, 128, 256, 512 or 768 and walking forward moves the player at exactly 90°, 45°, 0°, −90° and 180°.
+- **In a vehicle** it follows the car. It equals job 1's car record (`0x8001C2DC`) on 186 of 200 steps and lags a few frames in hard turns. After getting out it carries on correctly.
+- `0x8002C992` and `0x80041A7A` hold the same value but are display copies: writes to them are overwritten at once.
+
 ## Wasted (death)
 
 | banner | respawn |
@@ -138,7 +148,7 @@ Arrests were found with wanted held at 4 and a random on-foot policy that mostly
 |---|---|
 | ![door](images/ram/garage_door.png) | ![garage](images/ram/garage_delivered.png) |
 
-When the car reaches about (7560–7600, 6738), just east of the garage, the brief shows an info hint (the "i" icon, not the phone): *"Wait for the garage door to open before attempting to drive into the building."* The car (its record is at `0x8001C258/5C`, 16.16) has to drive in front-first, heading west. Then `jobs_done` goes 0 → 1 and the score jumps by 20000.
+When the car reaches about (7560–7600, 6738), just east of the garage, the brief shows an info hint (the "i" icon, not the phone): *"Wait for the garage door to open before attempting to drive into the building."* The car (its record is at `0x8001C258/5C`, 16.16) has to drive in front-first, heading west. Then the score jumps by 20000. That jump is the only completion signal known: `0x8002C44D`, once listed here as `jobs_done`, flips between 1 and 255 with the controller input from the first step of any state, so its 0 → 1 at delivery was input, not completion.
 
 | mission failed | back to the phones |
 |---|---|
@@ -165,7 +175,7 @@ The follow-up ("talk to Jimmy at the South West Park subway") starts an on-scree
 
 ## Still unknown
 
-- How `jobs_done` (`0x8002C44D`) behaves after more than one completion.
+- A job-completion counter. `0x8002C44D` was ruled out (it follows the controller input).
 - A byte that is set only during an arrest.
 - Whether a natural (unforced) wanted level gets you arrested in situations other than carjacking.
 

@@ -94,10 +94,11 @@ The map lives in `config/ram_map.json`; text addresses are in
 | what | address | notes |
 |---|---|---|
 | `ctrl_x`, `ctrl_y` | `0x8002C304/08` int32 | position of whatever the player controls; keeps updating in cars |
+| `heading` | `0x8002C97E` u16 | 1024 per turn, 0 south, 256 east, 512 north; write-verified on foot, follows the car when driving |
 | `target_x`, `target_y` | `0x800442E0/E4` int32 16.16 | where the yellow arrow points; read-only |
 | `mission_stage` | `0x8001A000` u8 | phase byte, **not monotonic** (see below) |
 | `no_job` | `0x8001A068` u8 | 1 before the first job, 0 after |
-| `jobs_done` | `0x8002C44D` u8 | 0 → 1 on completing job 1; candidate, one completion seen |
+| ~~`jobs_done`~~ | `0x8002C44D` u8 | **not a job counter**: flips 1/255 with the controller input from the first step (renamed `unk_2C44D`). No completion counter is known; job pay arriving as score is the completion signal |
 | job brief text | `0x80027FD6` | C string of the current job's brief |
 
 Job 1 played end to end (savestates in `config/mission_states/`,
@@ -167,8 +168,8 @@ should not pay the jump.
 
 ### Still unknown
 
-How `jobs_done` behaves past one completion. A byte that is set only
-during an arrest.
+A job-completion counter (`0x8002C44D` was ruled out, see above). A
+byte that is set only during an arrest.
 
 ### RAM is writable, and that is a research tool
 
@@ -199,6 +200,13 @@ pitfalls: `docs/ram-writes.md`.
   means N processes (`SubprocVecEnv`), never N objects.
 
 ## Hard-won lessons — do not rediscover these
+
+**The death-by-teleport check fired on every long drive.** It read
+`player_x/y`, which freeze in a vehicle, so getting out after driving more
+than 1500 units snapped them past the threshold: measured 1885 units after
+616 steps from `job1_in_car`, episode ended with the death penalty, lives
+still 4. Runs 1 and 2 trained under this. Fixed 2026-11-28: the jump test
+reads `ctrl_x/y` (test in `tests/test_pipeline.py`).
 
 **Every movement reward so far has been hacked.** Run 1 wedged against
 the waterfront and vibrated in place, earning 746 units of "travel" for 15

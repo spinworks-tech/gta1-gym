@@ -63,19 +63,19 @@
       "signed": true,
       "size": 4
     },
+    "heading": {
+      "address": 2147666302,
+      "note": "facing of whatever the player controls, 1024 per turn: 0 south (+y), 256 east (+x), 512 north, 768 west; world angle atan2(dy,dx) = 90 deg - 360*v/1024. Authoritative on foot: writing it turns the player and they walk off that way (5 of 5 values exact). In a vehicle it equals the car record's heading (0x8001C2DC for job 1's car) on 186/200 steps, lagging a few frames in hard turns. Found by matching walk direction from ctrl_x/y against all u16s: fit 0.9998 over 80 headings. 0x8002C992 and 0x80041A7A are display copies (writes are overwritten)",
+      "scale": 1.0,
+      "signed": false,
+      "size": 2
+    },
     "jail_key": {
       "address": 2147664990,
       "note": "get-out-of-jail-free key; 1 under cheat bit 0x2",
       "scale": 1.0,
       "signed": false,
       "size": 2
-    },
-    "jobs_done": {
-      "address": 2147664973,
-      "note": "candidate job-completion counter: 0 -> 1 on delivering job 1, unchanged by accepting, death or a later failed job. Only one completion observed",
-      "scale": 1.0,
-      "signed": false,
-      "size": 1
     },
     "lives": {
       "address": 2147664966,
@@ -139,6 +139,13 @@
       "scale": 1.52587890625e-05,
       "signed": true,
       "size": 4
+    },
+    "unk_2C44D": {
+      "address": 2147664973,
+      "note": "NOT a job counter (it was called jobs_done). From the first step it flips 1/255 in step with the controller input: the same flips at the same step numbers in boot.state, job1_in_car and job1_delivered under one action sequence. Probably a signed input/steer value (255 = -1). The 0 -> 1 seen at job-1 delivery was this, not completion",
+      "scale": 1.0,
+      "signed": false,
+      "size": 1
     },
     "wanted": {
       "address": 2147664728,

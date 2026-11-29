@@ -385,6 +385,26 @@ def test_reward_reweighting():
         vec.close()
 
 
+def test_teleport_check():
+    """The death-by-teleport test must read ctrl_x/y, not player_x/y.
+
+    player_x/y freeze in a vehicle, so leaving a car after a long drive
+    snaps them by the whole drive. That is not a death."""
+    from gta1env.ram import RewardShaper
+    print("teleport check")
+    sh = RewardShaper(respawn_distance=1500.0)
+    base = dict(player_x=0.0, player_y=0.0, ctrl_x=1800.0, ctrl_y=0.0)
+    sh.reset(base)
+    _, dead = sh(dict(base, player_x=1800.0))
+    check("leaving a car after a long drive is not a death", not dead)
+    _, dead = sh(dict(base, player_x=7000.0, ctrl_x=7000.0))
+    check("a real teleport (ctrl jumps too) is a death", dead)
+    sh = RewardShaper(respawn_distance=1500.0)
+    sh.reset(dict(player_x=0.0, player_y=0.0))
+    _, dead = sh(dict(player_x=2000.0, player_y=0.0))
+    check("maps without ctrl_x/y fall back to player_x/y", dead)
+
+
 if __name__ == "__main__":
     if not os.path.exists(MOCK):
         raise SystemExit("build the mock core first: "
@@ -397,6 +417,7 @@ if __name__ == "__main__":
     test_vec()
     test_boot_states()
     test_reward_reweighting()
+    test_teleport_check()
     test_scanner()
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:

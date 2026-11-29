@@ -185,6 +185,7 @@ class GTA1Env(gym.Env):
         self._last_action = 0
         self.boot_state_names = []
         self._boot_blobs = self._load_or_make_boot_state()
+        self._boot_weights = None       # None = uniform
         self._boot_index = 0
 
     # ------------------------------------------------------------- startup
@@ -271,8 +272,12 @@ class GTA1Env(gym.Env):
         if seed is None and self._init_seed is not None:
             seed, self._init_seed = self._init_seed, None
         super().reset(seed=seed)       # seeds self.np_random
-        self._boot_index = int(self.np_random.integers(
-            0, len(self._boot_blobs)))
+        if self._boot_weights is None:   # same draw as before weights existed
+            self._boot_index = int(self.np_random.integers(
+                0, len(self._boot_blobs)))
+        else:
+            self._boot_index = int(self.np_random.choice(
+                len(self._boot_blobs), p=self._boot_weights))
         self.core.unserialize(self._boot_blobs[self._boot_index])
         self.core.set_buttons(())
         self._stack[:] = 0
@@ -377,8 +382,23 @@ class GTA1Env(gym.Env):
             self.core.unserialize(fh.read())
 
     def set_boot_state(self, path):
-        with open(path, "rb") as fh:
-            self._boot_blob = fh.read()
+        self.set_boot_states([path])
+
+    def set_boot_states(self, paths, weights=None):
+        """Replace the reset states. weights: one per path, normalised;
+        None samples uniformly. Takes effect at the next reset()."""
+        blobs = []
+        for path in paths:
+            with open(path, "rb") as fh:
+                blobs.append(fh.read())
+        if weights is not None:
+            w = np.asarray(weights, dtype=np.float64)
+            if w.shape != (len(blobs),) or (w < 0).any() or w.sum() <= 0:
+                raise ValueError(f"bad boot-state weights: {weights}")
+            weights = w / w.sum()
+        self._boot_blobs = blobs
+        self._boot_weights = weights
+        self.boot_state_names = [os.path.basename(p) for p in paths]
 
     def close(self):
         if getattr(self, "core", None) is not None:
