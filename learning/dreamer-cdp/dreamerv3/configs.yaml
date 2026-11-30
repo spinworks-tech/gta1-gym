@@ -43,14 +43,20 @@ defaults:
       use_logdir: True     # per-episode stats.jsonl in logdir/env<i>/
       trace: False         # per-step trace.jsonl too (diagnostics)
       # Start states (gitignored, made from your own disc), path:weight.
-      # Half the episodes start at the game's opening, the rest at later
-      # legs of job 1 so those legs get practice before the first is
-      # solved. Evaluate on config/boot.state alone.
+      # 40% start at the game's opening, the rest at later legs of job 1
+      # so those legs get practice before the first is solved. The three
+      # route starts (run 3) put the car east of Dulli's garage, facing
+      # roughly west, 250 / 550 / 850 units out: run 2 never delivered
+      # once in 239 episodes, so the +20000 has to be findable nearby
+      # first. Evaluate on config/boot.state alone.
       starts:
-        - config/boot.state:0.35
-        - config/boot_states/*.state:0.15
-        - config/mission_states/job1_accepted.state:0.25
-        - config/mission_states/job1_in_car.state:0.25
+        - config/boot.state:0.30
+        - config/boot_states/*.state:0.10
+        - config/mission_states/job1_accepted.state:0.20
+        - config/mission_states/job1_in_car.state:0.15
+        - config/mission_states/job1_route_near.state:0.08
+        - config/mission_states/job1_route_mid.state:0.08
+        - config/mission_states/job1_route_far.state:0.09
 
   replay:
     size: 5e6

@@ -165,9 +165,7 @@ the bottleneck either way.
   See *Run 1* below. Policy answers the phone and reaches Jimmy's car;
   never delivers; farmed the shaping.
 - [x] shaping replaced by progress-only shaping (below); not yet trained
-- [ ] run 2, `gta1_state`, progress shaping: training since 2026-11-29
-  23:58, `runs/dreamer_cdp/gta1_state_run2_progress/`, evaluation chained
-  (`runs/dreamer_cdp/post_eval2.sh`)
+- [x] run 2, `gta1_state`, progress shaping (2026-11-30, see *Run 2*)
 
 ## Run 1 (2026-11-29): `gta1_state`, 1M env steps
 
@@ -179,3 +177,31 @@ p = 5e-15. It never delivers. It hacked the shaping (median 233 per episode
 against an honest ceiling of 176) by driving with itself as the goal and by
 get-out/get-in flips between the car and the garage. Fixed with
 progress-only shaping; run 2 trains with it.
+
+## Run 2 (2026-11-30): progress-only shaping, 1M env steps
+
+`runs/dreamer_cdp/gta1_state_run2_progress/` (gitignored). Same setup as
+run 1 except the shaping.
+
+| start | arm | n | game score q1 / median / q3 | p | shaping median (ceiling) |
+|---|---|---|---|---|---|
+| game opening | random | 40 | 100 / 200 / 400 | | |
+| | policy | 41 | 5,000 / **5,000** / 5,100 | 3e-14 | 106.4 (176) |
+| job 1 accepted | random | 40 | 200 / 290 / 400 | | |
+| | policy | 42 | 5,000 / **5,000** / 5,100 | 4e-14 | 77.5 (145) |
+| in Jimmy's car | random | 40 | 0 / 100 / 200 | | |
+| | policy | 40 | 0 / **0** / 0 | 2e-9 (worse) | 0.6 (68) |
+
+**The hack is gone**: shaping per episode equals the honest legs exactly
+(phone 31 + car 77 = 106 from the opening; 77 from `job1_accepted`).
+Answers the phone 41/41, gets into the car 40/41; deaths fell from 11-13
+to 0-2 per arm, arrests from 11 to 0.
+
+**New failure: it gets out of the car at once.** A trace from
+`job1_in_car` shows `enter_exit` on step 2, then 998 steps on foot beside
+the car. In-vehicle time is 0.1-0.4% of steps. It learned "press
+`enter_exit` next to Jimmy's car" (worth +5000 the first time) and fires
+it from inside too; once out nothing pays, so it never learns to drive.
+The delivery (+20000) never happened in 239 training episodes, and random
+driving gains only ~2 shaping per episode toward a garage 3,400 units away
+by road: the reward for driving is too hard to find.
