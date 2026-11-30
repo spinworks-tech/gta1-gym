@@ -165,55 +165,17 @@ the bottleneck either way.
   See *Run 1* below. Policy answers the phone and reaches Jimmy's car;
   never delivers; farmed the shaping.
 - [x] shaping replaced by progress-only shaping (below); not yet trained
-- [ ] run 2, `gta1_state`, progress shaping
+- [ ] run 2, `gta1_state`, progress shaping: training since 2026-11-29
+  23:58, `runs/dreamer_cdp/gta1_state_run2_progress/`, evaluation chained
+  (`runs/dreamer_cdp/post_eval2.sh`)
 
 ## Run 1 (2026-11-29): `gta1_state`, 1M env steps
 
-`runs/dreamer_cdp/gta1_state_20261129/` (gitignored). Evaluated with
-`eval_gta1.py`: about 40 full episodes per arm and start state, policy
-from the final checkpoint, random baseline through the same adapter.
+Full write-up with charts: [run1/README.md](run1/README.md).
 
-| start | arm | n | game score q1 / median / q3 | p (U test) | answered a phone |
-|---|---|---|---|---|---|
-| `boot.state` | random | 40 | 100 / 200 / 400 | | 0% |
-| | policy | 46 | 5100 / **5230** / 5440 | 5e-15 | **100%** |
-| `job1_accepted` | random | 40 | 200 / 300 / 400 | | (had job) |
-| | policy | 48 | 5000 / **5200** / 5390 | 6e-13 | (had job) |
-| `job1_in_car` | random | 40 | 0 / 100 / 200 | | (had job) |
-| | policy | 44 | 0 / 110 / 210 | 0.29 | (had job) |
-
-What it learned: from the game's opening it walks to the phones, answers
-one (median step 475), walks ~3,800 units to Jimmy's car and gets in
-(+5000). That is the first time any agent here has started a mission.
-`enter_exit` stayed at 8-12% of actions (random 7%).
-
-What it did not: deliver the car (+20000). From `job1_in_car` it is no
-better than random. Ends: 11/46 arrests from the boot state, 11-13 deaths
-from the job-1 starts.
-
-**The shaping was farmed.** Shaping per episode was a median 233 from the
-boot state (max 299) against ~176 for the whole of job 1 done honestly,
-and the policy never delivers. A per-step trace (`--env.gta1.trace True`)
-of one `job1_accepted` episode showed 1,209 goal changes after it reached
-the car, and shaping 302 against ~145 possible:
-
-1. Sitting in Jimmy's car, the arrow target is the car itself. With both
-   endpoints measured against the current goal, every unit driven paid,
-   in any direction (68 of the 302).
-2. After getting out, the target flips between the car and the garage;
-   walking a little toward whichever is current paid on every flip (~105).
-
-So the policy drove short hops, got out, got in, and repeated. True
-potential shaping (phi(s') - phi(s), each with its own goal) closes
-both loops but opens a worse hole: getting out beside the car jumps phi
-from -dist(garage) to ~0, worth as much as the delivery drive.
-
-**Fix: progress-only shaping.** Pay only a new closest approach to a goal,
-one best-so-far per distinct goal per episode (goals within 128 units are
-the same goal, which may drift). No loop can pay, a goal that rides along
-with the agent pays nothing, and each goal pays at most its starting
-distance. Replayed on the run-1 traces: the honest boot episode keeps all
-102; the exploiting episode falls from 302 to 116 (77 for reaching the
-car, 33 for the 1,654 units it really drove toward the garage, ~6 from
-the moving car target). Random play from `job1_in_car`: 0.4-0.7 per
-episode, never negative.
+From the game's opening the policy answers a phone in 46/46 episodes and
+gets into Jimmy's car (+$5,000) in 41: median score 5,265 vs random 200,
+p = 5e-15. It never delivers. It hacked the shaping (median 233 per episode
+against an honest ceiling of 176) by driving with itself as the goal and by
+get-out/get-in flips between the car and the garage. Fixed with
+progress-only shaping; run 2 trains with it.

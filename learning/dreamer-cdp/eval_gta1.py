@@ -68,8 +68,9 @@ def quart(xs):
   xs = sorted(xs)
   if not xs:
     return (float('nan'),) * 3
+  import statistics
   q = lambda p: xs[min(len(xs) - 1, int(round(p * (len(xs) - 1))))]
-  return q(0.25), q(0.5), q(0.75)
+  return q(0.25), statistics.median(xs), q(0.75)
 
 
 def mannwhitney(a, b):

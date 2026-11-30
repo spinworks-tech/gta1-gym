@@ -217,6 +217,17 @@ teleports the sprite and the shaper pays for it. Before trusting any score
 improvement, check the action histogram and per-action distance
 attribution.
 
+**Shaping toward the arrow target was hacked too (Dreamer run 1).** The
+target is a function of the player's own state: sitting in Jimmy's car the
+arrow points at the car itself, and after getting out it flips car <->
+garage. Shaping measured against the current goal paid for every unit
+driven and for each flip; the policy hopped, got out, got in, repeated
+(shaping 302 against an honest ceiling of 145). True potential shaping
+fails differently: getting out beside the car jumps phi to ~0. What works:
+pay only a new closest approach per distinct goal per episode. Write-up
+with charts: `learning/dreamer-cdp/run1/`. **Always compare per-episode
+shaping against its geometric ceiling.**
+
 **Annealing a hackable reward to zero does not unlearn it.** The
 behaviour persists as a local optimum because nothing penalises it
 afterwards. Prefer not shipping a hackable term to annealing one.
@@ -265,6 +276,12 @@ Run 2 finished: 10M steps, score median 500 vs random's 300 (1.67×,
 p=0.001), but a third of its actions are the `enter_exit` exploit and it
 has never started a mission. Written up in `learning/run2/`.
 
-**Do not tune the current reward function further.** The next run needs
-the objective loop: shape toward the known phone coordinates and set
-`mission_complete_reward`, which defaults to 0.0 and has never been set.
+Dreamer-CDP run 1 (2026-11-29, `learning/dreamer-cdp/run1/`): first agent
+to start a mission. From the opening it answers a phone 46/46 and gets into
+Jimmy's car in 41/46 (median score 5,265 vs random 200), but never delivers
+and hacked the arrow-target shaping. Run 2 (progress-only shaping) is
+training: `runs/dreamer_cdp/gta1_state_run2_progress/`.
+
+**Do not tune the PPO reward function (`gta1env/ram.py`) further.** The
+objective loop now lives in the Dreamer adapter, `learning/dreamer-cdp/
+embodied/envs/gta1.py`.
