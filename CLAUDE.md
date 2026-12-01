@@ -283,10 +283,16 @@ and hacked the arrow-target shaping. Run 2 (progress-only shaping) fixed
 the hack but got out of the car at once. Run 3 added start states near the
 garage: first deliveries (39/41 from 250 units, 31/40 from 850; random 4
 and 0), still none from Jimmy's car. Run 4's mid-route starts never
-delivered, and the post-delivery rampage taught `enter_exit` again. Run 5
-(`end_on_pay`: the episode ends at job pay) is training:
-`runs/dreamer_cdp/gta1_state_run5_endpay/`. Details per run in
-`learning/dreamer-cdp/README.md`.
+delivered, and `enter_exit` came back (5-11% of actions). Run 5
+(`end_on_pay`: the episode ends at job pay) did not fix it: `enter_exit`
+~6%, far start 15/70. Details per run in `learning/dreamer-cdp/README.md`.
+
+**Next: options** (GitHub discussion #3; plan also in TODO.md):
+goal-conditioned `walk_to` / `enter_car` / `drive_to` workers with
+RAM-given termination and `enter_exit` masked inside `drive_to`, under a
+scripted manager that follows the arrow, then a learned one trained on
+mission reward only. Run 5 is the baseline. Use 2-3 seeds per comparison:
+single-seed runs 3-5 could not separate changes from variance.
 
 **Do not tune the PPO reward function (`gta1env/ram.py`) further.** The
 objective loop now lives in the Dreamer adapter, `learning/dreamer-cdp/

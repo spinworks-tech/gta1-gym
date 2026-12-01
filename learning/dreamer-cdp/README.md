@@ -298,3 +298,31 @@ train only the drive, not the post-delivery rampage. The random baseline
 in `eval_gta1.py` uses the same rule (`--end-on-pay`, default 15000), so
 the delivered counts compare directly; scores above $20,000 can no longer
 occur.
+
+Result (evaluated 2026-12-01; delivered = `end: paid`):
+
+| start | run 3 delivered | run 4 delivered | run 5 delivered | run 5 `enter_exit` | run 5 in car |
+|---|---|---|---|---|---|
+| game opening | 0/41 | 0/50 | 0/45 | 6.1% | 15% |
+| in Jimmy's car | 0/40 | 0/44 | 0/40 | 6.3% | 6% |
+| route 1800 | | 0/40 | 0/42 | 6.9% | 10% |
+| route far (846) | 31/40 | 49/61 | **15/70** | 6.0% | 25% |
+| route near (248) | 39/41 | 54/55 | 1048/1126 (93%) | 0.0% | 94% |
+
+Random play delivers 5/40 from route near and 0 elsewhere. From the
+opening it still answers a phone (42/45) and gets the +$5,000 (median
+5,270), but then leaves the car: in-vehicle time 15% against run 3's 60%.
+
+**Ending at delivery did not remove the exit habit.** `enter_exit` is
+6% of actions from every start except route near, the same as run 4 and
+far above run 3's 0.8%, and the far start delivers less often than in
+either earlier run. The post-delivery phase is therefore not the whole
+explanation: run 3 had that phase too and kept `enter_exit` at 0.8%.
+Each run is one seed, and the starts differ between runs 3 and 4/5, so
+run-to-run variance cannot be separated from the changes. Pressing
+`enter_exit` is a recurring attractor here: PPO run 2, Dreamer runs 2, 4
+and 5.
+
+Run 5 is the baseline for the options work in `TODO.md`: inside a
+`drive_to` option `enter_exit` can simply be masked out, which removes
+the attractor from the drive instead of trying to shape it away.
