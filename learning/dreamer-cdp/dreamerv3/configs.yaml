@@ -42,21 +42,30 @@ defaults:
       use_seed: True
       use_logdir: True     # per-episode stats.jsonl in logdir/env<i>/
       trace: False         # per-step trace.jsonl too (diagnostics)
+      # End the episode (success, no penalty) when one step pays >= this:
+      # job 1's delivery pays 20000, getting into the car 5000. 0 = off.
+      end_on_pay: 15000
       # Start states (gitignored, made from your own disc), path:weight.
       # 40% start at the game's opening, the rest at later legs of job 1
       # so those legs get practice before the first is solved. The three
       # route starts (run 3) put the car east of Dulli's garage, facing
       # roughly west, 250 / 550 / 850 units out: run 2 never delivered
       # once in 239 episodes, so the +20000 has to be findable nearby
-      # first. Evaluate on config/boot.state alone.
+      # first. Run 3 learned those (31-39/40 deliveries) but stalls ~2000
+      # out from job1_in_car; route_1800/1500/1250 (run 4) bridge the gap,
+      # saved by trace_states.py from points a run-3 policy reached in the
+      # car. Evaluate on config/boot.state alone.
       starts:
-        - config/boot.state:0.30
-        - config/boot_states/*.state:0.10
-        - config/mission_states/job1_accepted.state:0.20
-        - config/mission_states/job1_in_car.state:0.15
-        - config/mission_states/job1_route_near.state:0.08
-        - config/mission_states/job1_route_mid.state:0.08
-        - config/mission_states/job1_route_far.state:0.09
+        - config/boot.state:0.25
+        - config/boot_states/*.state:0.08
+        - config/mission_states/job1_accepted.state:0.17
+        - config/mission_states/job1_in_car.state:0.14
+        - config/mission_states/job1_route_1800.state:0.07
+        - config/mission_states/job1_route_1500.state:0.07
+        - config/mission_states/job1_route_1250.state:0.06
+        - config/mission_states/job1_route_far.state:0.06
+        - config/mission_states/job1_route_mid.state:0.05
+        - config/mission_states/job1_route_near.state:0.05
 
   replay:
     size: 5e6

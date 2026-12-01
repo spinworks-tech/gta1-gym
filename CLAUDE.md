@@ -279,8 +279,14 @@ has never started a mission. Written up in `learning/run2/`.
 Dreamer-CDP run 1 (2026-11-29, `learning/dreamer-cdp/run1/`): first agent
 to start a mission. From the opening it answers a phone 46/46 and gets into
 Jimmy's car in 41/46 (median score 5,265 vs random 200), but never delivers
-and hacked the arrow-target shaping. Run 2 (progress-only shaping) is
-training: `runs/dreamer_cdp/gta1_state_run2_progress/`.
+and hacked the arrow-target shaping. Run 2 (progress-only shaping) fixed
+the hack but got out of the car at once. Run 3 added start states near the
+garage: first deliveries (39/41 from 250 units, 31/40 from 850; random 4
+and 0), still none from Jimmy's car. Run 4's mid-route starts never
+delivered, and the post-delivery rampage taught `enter_exit` again. Run 5
+(`end_on_pay`: the episode ends at job pay) is training:
+`runs/dreamer_cdp/gta1_state_run5_endpay/`. Details per run in
+`learning/dreamer-cdp/README.md`.
 
 **Do not tune the PPO reward function (`gta1env/ram.py`) further.** The
 objective loop now lives in the Dreamer adapter, `learning/dreamer-cdp/

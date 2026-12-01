@@ -26,6 +26,10 @@ Reward per step:
   - failed_penalty                 on "MISSION FAILED!" appearing
   - death_penalty                  on death (lives -1) or arrest; both end
                                    the episode
+  end_on_pay > 0 also ends the episode, as a success with no penalty, on a
+  single-step score jump of at least that much (job pay). Run 4 delivered
+  at step ~110 from the route starts and spent the remaining ~3,600 steps
+  on foot farming carnage score, which taught enter_exit everywhere.
 """
 
 import glob
@@ -69,7 +73,7 @@ class GTA1(embodied.Env):
       self, task, size=(64, 64), length=4500, repeat=4, starts=(),
       shape_scale=2e-2, score_scale=1e-2, failed_penalty=1.0,
       death_penalty=1.0, arrest_distance=1500.0, noop_max=30,
-      sticky=0.0, logdir=None, trace=False, seed=None):
+      sticky=0.0, logdir=None, trace=False, seed=None, end_on_pay=0):
     """starts: 'path:weight' strings, paths relative to the repo and
     globs allowed; a glob's weight is split evenly over its files. Empty
     uses gta1env's default boot state.
@@ -107,6 +111,7 @@ class GTA1(embodied.Env):
     self._failed_penalty = failed_penalty
     self._death_penalty = death_penalty
     self._arrest_distance = arrest_distance
+    self._end_on_pay = end_on_pay
 
     phones = json.loads((REPO / 'config' / 'phones.json').read_text())
     self._booths = np.array(
@@ -203,9 +208,10 @@ class GTA1(embodied.Env):
     moved = self._dist(prev['pos'], cur['pos'])
     arrested = (not dead and self._arrest_distance
                 and moved >= self._arrest_distance)
-    terminal = bool(dead or arrested)
-    if terminal:
+    if dead or arrested:
       reward -= self._death_penalty
+    paid = bool(self._end_on_pay and self._end_on_pay <= dscore < 1e6)
+    terminal = bool(dead or arrested or paid)
     self._prev = cur
     self._done = terminal or truncated
     ep = self._ep
@@ -229,7 +235,7 @@ class GTA1(embodied.Env):
             r=round(reward, 4), dead=bool(dead), arrested=bool(arrested),
             msg=self._env._msg.get('message', '')[:40])) + '\n')
     if self._done and self._logdir:
-      self._write_stats(cur, dead, arrested, truncated)
+      self._write_stats(cur, dead, arrested, truncated, paid)
     return self._obs(
         obs, info, cur, reward, shaping, act=act,
         vel=(cur['pos'][0] - prev['pos'][0], cur['pos'][1] - prev['pos'][1]),
@@ -324,7 +330,7 @@ class GTA1(embodied.Env):
     })
     return out
 
-  def _write_stats(self, cur, dead, arrested, truncated):
+  def _write_stats(self, cur, dead, arrested, truncated, paid=False):
     ep = self._ep
     n = max(ep['length'], 1)
     stats = dict(
@@ -337,7 +343,7 @@ class GTA1(embodied.Env):
         enter_exit_frac=round(ep['enter_exit'] / n, 4),
         in_vehicle_frac=round(ep['in_vehicle'] / n, 4),
         end='died' if dead else 'arrested' if arrested else
-            'timeout' if truncated else 'other')
+            'paid' if paid else 'timeout' if truncated else 'other')
     with open(self._logdir / 'stats.jsonl', 'a') as fh:
       fh.write(json.dumps(stats) + '\n')
 

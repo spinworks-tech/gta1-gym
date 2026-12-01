@@ -32,9 +32,9 @@ sys.path.insert(0, str(HERE))
 def _worker(job):
   import numpy as np
   from embodied.envs.gta1 import GTA1
-  start, seed, episodes, out, length = job
+  start, seed, episodes, out, length, end_on_pay = job
   env = GTA1('state', seed=seed, length=length, starts=[f'{start}:1'],
-             logdir=os.path.join(out, f'env{seed}'))
+             logdir=os.path.join(out, f'env{seed}'), end_on_pay=end_on_pay)
   rng = np.random.default_rng(seed)
   n = env.act_space['action'].high
   for _ in range(episodes):
@@ -49,7 +49,7 @@ def random_baseline(args):
   per = [args.episodes // args.procs + (i < args.episodes % args.procs)
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.abspath(args.out),
-           args.length) for i, k in enumerate(per) if k]
+           args.length, args.end_on_pay) for i, k in enumerate(per) if k]
   with mp.get_context('spawn').Pool(len(jobs)) as pool:
     pool.map(_worker, jobs)
 
@@ -135,6 +135,8 @@ def main():
   r.add_argument('--procs', type=int, default=4)
   r.add_argument('--seed', type=int, default=1000)
   r.add_argument('--length', type=int, default=4500)
+  r.add_argument('--end-on-pay', type=int, default=15000,
+                 help='match env.gta1.end_on_pay; 0 = off (runs 1-4)')
   r.add_argument('--out', required=True)
   a = sub.add_parser('analyze')
   a.add_argument('arms', nargs='+',

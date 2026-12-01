@@ -1,4 +1,4 @@
-# Dreamer-CDP on GTA1 (in progress, not yet run)
+# Dreamer-CDP on GTA1
 
 Model-based RL with a reconstruction-free world model: DreamerV3 with
 pixel reconstruction replaced by JEPA-style prediction of the next
@@ -205,3 +205,96 @@ it from inside too; once out nothing pays, so it never learns to drive.
 The delivery (+20000) never happened in 239 training episodes, and random
 driving gains only ~2 shaping per episode toward a garage 3,400 units away
 by road: the reward for driving is too hard to find.
+
+## Run 3 (2026-11-30): route start states, 1M env steps
+
+`runs/dreamer_cdp/gta1_state_run3_route/` (gitignored). Same as run 2
+plus three start states with Jimmy's car already on the road east of the
+garage, facing roughly west, 248 / 547 / 846 units out (`job1_route_near`
+/ `_mid` / `_far`, 25% of training episodes). Exploration unchanged.
+
+| start | arm | n | game score q1 / median / q3 | p | delivered |
+|---|---|---|---|---|---|
+| game opening | random | 40 | 100 / 200 / 400 | | 0 |
+| | policy | 41 | 5,010 / **5,100** / 5,210 | 8e-14 | 0 |
+| job 1 accepted | random | 40 | 200 / 290 / 400 | | 0 |
+| | policy | 42 | 5,000 / **5,105** / 5,250 | 1e-13 | 0 |
+| in Jimmy's car | random | 40 | 0 / 100 / 200 | | 0 |
+| | policy | 40 | 0 / **15** / 110 | 0.62 | 0 |
+| route far (846) | random | 40 | 100 / 100 / 200 | | 0 |
+| | policy | 40 | 20,000 / **20,100** / 20,110 | 6e-7 | **31** |
+| route near (248) | random | 40 | 100 / 455 / 710 | | 4 |
+| | policy | 41 | 20,100 / **20,100** / 20,150 | 2e-9 | **39** |
+
+**First deliveries.** From the route starts it drives into Dulli's garage
+for the +$20,000 in 39/41 (near) and 31/40 (far) episodes; random play
+manages 4/40 and 0/40. The opening and `job1_accepted` are unchanged from
+run 2 (phone 41/41, car in most episodes), so the extra start states cost
+nothing there.
+
+**It stays in the car now.** From `job1_in_car` the median in-vehicle
+share went from 0.1-0.4% (run 2) to 97%, and shaping from 0.6 to 25.6 of
+an honest 68: it drives about 1,300 units toward the garage, then stalls.
+A traced episode (the best in shaping, 54) drives from 3,427 to about
+2,000 units in 250 steps, then wanders for 3,300 steps around
+(8300-9000, 7900-8300), where the road turns west, before finding the
+way to 862 units, the edge of the region `route_far` taught. Score in that
+episode is incidental (+300). Shaping stays within the honest legs in
+every arm (the route starts also earn the follow-up leg toward the subway
+phone after delivery), so no new hack.
+
+## Run 4 (2026-11-30): bridge the middle of the drive
+
+`runs/dreamer_cdp/gta1_state_run4_bridge/`. Adds three start states saved
+from that run-3 trace, in Jimmy's car with the garage as goal, at 1,792 /
+1,499 / 1,253 units (`job1_route_1800` / `_1500` / `_1250`, made by
+`trace_states.py`, which replays a trace exactly and serialises the
+emulator at chosen steps: no RAM writes). Route starts are now 36% of
+training episodes. The question was whether the delivery chains back to
+`job1_in_car`, and from there to the opening. It did not. (The evaluation
+was interrupted by a power cut and resumed: `post_eval2.sh` now skips
+finished arms.)
+
+| start | arm | n | game score q1 / median / q3 | delivered | ended early |
+|---|---|---|---|---|---|
+| game opening | random | 40 | 100 / 200 / 400 | 0 | 2 |
+| | run 3 | 41 | 5,010 / 5,100 / 5,210 | 0 | 1 |
+| | run 4 | 50 | 620 / **5,115** / 5,220 | 0 | **15** |
+| in Jimmy's car | run 4 | 44 | 10 / 70 / 200 | 0 | 5 |
+| route 1800 (new) | random | 40 | 150 / 200 / 250 | 0 | 0 |
+| | run 4 | 40 | 100 / **100** / 200 | **0** | 0 |
+| route far (846) | run 3 | 40 | 20,000 / 20,100 / 20,110 | 31 | 0 |
+| | run 4 | 61 | 20,200 / **20,530** / 20,730 | **49** | 44 |
+| route near (248) | run 3 | 41 | 20,100 / 20,100 / 20,150 | 39 | 1 |
+| | run 4 | 55 | 20,300 / **20,520** / 20,690 | **54** | 38 |
+
+Delivery from the near and far starts is as good as or better than run 3,
+but nothing transferred to the bridge starts (0 deliveries in 51 training
+episodes and 40 eval episodes). Leaving the car came back:
+`enter_exit` is 5-11% of actions against 0.8% in run 3, and in-vehicle time
+from `job1_in_car` fell from 97% to 47%. A trace from `route_1800` presses
+`enter_exit` on step 3 and spends the episode on foot (shaping 0.6 of 36).
+From the opening, 15 of 50 episodes end in arrest or death around step
+1,400 (run 3: 1 of 41).
+
+**Cause: the post-delivery phase.** A trace from `route_near` delivers at
+step 112 without touching `enter_exit`, then spends 3,600 steps on foot,
+pressing `enter_exit` on 10.7% of steps and collecting $10-150 of carnage
+at a time until it dies. Most of the experience from the route starts is
+now this phase, so the habit it trains (get out, cause trouble) spreads to
+every start. Carnage is honest game score, not a hack: at 0.01 per dollar,
+$500 of it outweighs the 1.0 death penalty.
+
+Next: end the episode when job 1 pays out (a terminal success), so the
+route starts train only the drive.
+
+## Run 5 (2026-12-01): end the episode on job pay
+
+`runs/dreamer_cdp/gta1_state_run5_endpay/`. Same as run 4 plus
+`env.gta1.end_on_pay: 15000`: a single step paying at least $15,000 (job
+1's delivery pays $20,000, getting into the car $5,000) ends the episode
+as a success, with no penalty and stats `end: paid`. The route starts then
+train only the drive, not the post-delivery rampage. The random baseline
+in `eval_gta1.py` uses the same rule (`--end-on-pay`, default 15000), so
+the delivered counts compare directly; scores above $20,000 can no longer
+occur.
