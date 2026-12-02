@@ -146,6 +146,22 @@ class RamMap:
         return name in self.fields
 
 
+JOB_PAY = 15000   # job 1 pays 20,000 on delivery; carnage steps are 10-1,000
+
+
+def job_paid(dscore, no_job, threshold=JOB_PAY):
+    """True when one step's score jump is job pay.
+
+    no_job is its value before the step. Without a job it is never pay: a
+    carnage chain on foot doubled 1,000 -> 16,000 every 6 steps with no
+    phone answered (issue #12). no_job stays 0 once any phone has been
+    answered, even after the job ends or fails, so this tells a job held
+    from none only while the episode is on its first job. mission_stage and
+    the job brief do not change on the paying step, so they cannot help.
+    Jumps of 1e6 and more are bad reads around resets."""
+    return not no_job and threshold <= dscore < 1e6
+
+
 class RewardShaper:
     """Turns successive RAM reads into a scalar reward.
 

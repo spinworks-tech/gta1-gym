@@ -7,13 +7,15 @@ own masked action set. Driving legs come from `Roadmap.plan` (positions
 other policies drove, A*), so detours are the manager's job and the
 worker only ever has a nearby goal.
 
-The manager is judged on game reward only: job pay (score jump >= PAY)
-ends the episode as a success; death, arrest and MISSION FAILED end it as
-failures. No shaping exists at this level, so there is nothing to farm.
+The manager is judged on game reward only: job pay (a score jump >= PAY
+while a job is held, gta1env.ram.job_paid) ends the episode as a success;
+death, arrest and MISSION FAILED end it as failures. No shaping exists at
+this level, so there is nothing to farm.
 """
 
 import math
 
+from gta1env.ram import JOB_PAY as PAY, job_paid
 from options import (COAST, IN_CAR, ON_FOOT, DriveTo, EnterCar, ExitCar,
                      Wait, WalkTo, dist, read)
 from roadmap import Roadmap
@@ -36,7 +38,6 @@ TAKE_MIN = 500.0             # on foot further than this from the goal: take a c
 TAKE_RANGE = 300.0           # ... if one is standing this close
 TAKE_STILL = 15              # steps a car must have stood still to count
 TAKEN_STOP = 90.0            # leave a taken car this far short of the goal
-PAY = 15000
 ARREST_JUMP = 1500.0
 GOAL_MATCH = 128.0           # a target that moves further is a new goal
 WAYPOINT_RADIUS = 80.0
@@ -126,7 +127,7 @@ class ScriptedManager:
 
   def outcome(self, st, dead):
     """Episode-level result from game state, or None while it runs."""
-    if st['score'] - self.prev['score'] >= PAY:
+    if job_paid(st['score'] - self.prev['score'], self.prev['no_job'], PAY):
       return 'paid'
     if dead:
       return 'died'

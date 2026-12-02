@@ -97,7 +97,7 @@ The map lives in `config/ram_map.json`; text addresses are in
 | `heading` | `0x8002C97E` u16 | 1024 per turn, 0 south, 256 east, 512 north; write-verified on foot, follows the car when driving |
 | `target_x`, `target_y` | `0x800442E0/E4` int32 16.16 | where the yellow arrow points; read-only |
 | `mission_stage` | `0x8001A000` u8 | phase byte, **not monotonic** (see below) |
-| `no_job` | `0x8001A068` u8 | 1 before the first job, 0 after |
+| `no_job` | `0x8001A068` u8 | 1 before the first job, then 0 for good: still 0 after delivery and after `MISSION FAILED!` |
 | ~~`jobs_done`~~ | `0x8002C44D` u8 | **not a job counter**: flips 1/255 with the controller input from the first step (renamed `unk_2C44D`). No completion counter is known; job pay arriving as score is the completion signal |
 | job brief text | `0x80027FD6` | C string of the current job's brief |
 
@@ -121,7 +121,11 @@ from job to job. A completed job shows no banner; a failed one writes
 
 After that, three park phones are live: the finished job's phone is gone.
 **Job pay arrives as score**, so the existing score term already rewards
-finishing a job; nothing extra is needed to detect completion.
+finishing a job. A pay test is a big one-step jump **while a job is held**
+(`gta1env.ram.job_paid`, issue #12): pedestrians electrocuted on the
+railway near (6990, 7894) paid a doubling chain up to +16,000 in one step
+with no job. `mission_stage` and the job brief do not change on the
+paying step, so they can't confirm a delivery.
 
 **`player_x/y` freeze while in a vehicle.** They are the on-foot
 position; `ctrl_x/y` follow the car. The movement rewards in runs 1–2

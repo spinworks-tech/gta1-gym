@@ -551,6 +551,25 @@ def test_options():
     check("exit_car has enter_exit, no brake",
           ENTER_EXIT in ExitCar.allowed and 9 not in ExitCar.allowed)
 
+    # Job pay (issue #12): a big jump counts only while a job is held. The
+    # carnage chain that ended a random walk as "paid" was +16,000 on foot
+    # with no phone answered; the Dreamer adapter uses the same rule.
+    from types import SimpleNamespace
+    from gta1env.ram import job_paid
+    from manager import ScriptedManager
+    check("job pay with a job", job_paid(20000, no_job=0))
+    check("carnage chain without a job is not pay", not job_paid(16000, no_job=1))
+    check("small jump with a job is not pay", not job_paid(1000, no_job=0))
+    check("reset garbage is not pay", not job_paid(2 ** 31, no_job=0))
+    check("adapter threshold", not job_paid(16000, 0, threshold=20000))
+
+    def outcome(prev_no_job, dscore):
+        prev = dict(x=0.0, y=0.0, score=300, no_job=prev_no_job, failed=False)
+        mgr = SimpleNamespace(prev=prev)
+        return ScriptedManager.outcome(mgr, dict(prev, score=300 + dscore), False)
+    check("manager: delivery is paid", outcome(0, 20000) == "paid")
+    check("manager: chain without a job runs on", outcome(1, 16000) is None)
+
 
 if __name__ == "__main__":
     if not os.path.exists(MOCK):

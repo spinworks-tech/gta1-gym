@@ -142,11 +142,15 @@ episodes of every arm differ.
 
 **A random walk from the opening ended "paid" once without a job.** On
 foot near (6990, 7894) with no phone answered, the score doubled in a
-chain: +1,000, +2,000, +4,000, +8,000, +16,000 within 200 steps, and the
-last step tripped the $15,000 pay rule. It is not counted as a delivery
-(`summarize.delivered` requires a job held). `end_on_pay` in the Dreamer
-adapter and the manager's pay test have the same false positive. The
-bonus chain itself is unexplained.
+chain: +1,000, then +1,000, +2,000, +4,000, +8,000, +16,000 six steps
+apart, and the last step tripped the $15,000 pay rule. On screen it is
+pedestrians electrocuted on the railway beside the player (the line at
+x ~7000-7130 where #7's on-foot deaths happened). It was never counted as
+a delivery (`summarize.delivered` requires a job held), and since #12 the
+Dreamer adapter's `end_on_pay` and the manager's pay test don't end the
+episode on it either: both use `gta1env.ram.job_paid`, which requires
+`no_job == 0`. Of 2,261 recorded `paid` episodes this was the only one
+without a job.
 
 `enter_exit` is 0.0-0.5% of actions for the scripted manager. Read the
 v1/v2 comparison honestly: only the opening moved by more than noise,
