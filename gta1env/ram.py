@@ -106,9 +106,12 @@ class RamMap:
                   "player_x", "player_y", "player_z", "in_vehicle",
                   "mission_id", "level_complete", "game_over")
 
-    def __init__(self, fields=None, path=None):
+    def __init__(self, fields=None, path=None, extra=None):
         self.fields = dict(fields or {})
         self.path = path
+        # Other top-level sections (e.g. "arrays": the car and ped record
+        # layouts), not read per step but kept through a save.
+        self.extra = dict(extra or {})
 
     @classmethod
     def load(cls, path=CONFIG_PATH):
@@ -117,14 +120,15 @@ class RamMap:
         with open(path) as fh:
             blob = json.load(fh)
         fields = {k: Field(**v) for k, v in blob.get("fields", {}).items()}
-        return cls(fields, path=path)
+        extra = {k: v for k, v in blob.items() if k != "fields"}
+        return cls(fields, path=path, extra=extra)
 
     def save(self, path=None):
         path = path or self.path or CONFIG_PATH
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
-            json.dump({"fields": {k: f.to_json()
-                                  for k, f in self.fields.items()}},
+            json.dump(dict(self.extra, fields={k: f.to_json()
+                                               for k, f in self.fields.items()}),
                       fh, indent=2, sort_keys=True)
         return path
 

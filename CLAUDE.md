@@ -154,6 +154,21 @@ heading (1024 per turn) at +0x84. Slot 3 is Jimmy's car (hence
 last position after its car despawns, and no liveness byte is known.
 `learning/options/options.py: read_cars`.
 
+**Police cars** have sprite `0x49` at car `+0xCC` (a copy of the model
+record that `+0xD4` points to). Slots 22-32 held all 11 of them in every
+state looked at. Most are parked at the map edge; one, usually slot 30,
+patrols the job 1 route.
+
+### People (found 2026-12-02, issue #6)
+
+50 records of 0xA8 bytes from `0x8002C6C8`: x/y 16.16 at +4/+8, z at
++0xC (`0x00FEFFFF` = sitting in a car), heading +0x16, id u16 +0x18,
+target id +0x1E. **The player is slot 4**, so `player_x` is slot 4's x.
+Slots 0-3 hold car occupants and officers. **Officers have id ≥ 0xE0**
+(0xE6, 0xE8 seen); car occupants 0xC0-0xDF; the player 0xCF. As with
+cars, there is no liveness byte. Details: `docs/ram-map.md`. Readers:
+`learning/options/options.py` `read_peds`, `is_police`.
+
 **Use the record's heading when driving.** `heading` (`0x8002C97E`)
 freezes for 10-30 steps at a time in a car while the car keeps turning.
 
@@ -214,7 +229,8 @@ should not pay the jump.
 ### Still unknown
 
 A job-completion counter (`0x8002C44D` was ruled out, see above). A
-byte that is set only during an arrest.
+byte that is set only during an arrest. A liveness byte for car and ped
+slots.
 
 ### RAM is writable, and that is a research tool
 
@@ -361,11 +377,19 @@ opening) and steering round traffic (no effect). Remaining failures are
 mostly arrests: a wanted level starts in ~45% of drives. Evaluate any
 options change with `learning/options/summarize.py` on 40 sticky episodes.
 
+**Police rule, scripted manager v3 (2026-12-02, issue #6):** every logged wanted level on the
+scripted route started with rear-ending the slow patrol car, never a
+pedestrian. The police rule (`drive_to` follows a police car ahead
+instead of passing it) took the four starts at seed 1000 from 141/160 to 155/160
+(p = 0.005). Arrests went 12 → 2, and wanted levels started 44 → 10.
+From Jimmy's car over two seeds: 68/80 → 78/80. It is **on by default**
+(v3); `run_scripted.py --no-police` gives v2. Details in
+`learning/options/README.md`.
+
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),
 then a learned manager on mission reward only; the scripted manager is
-the baseline and the demonstration source. Arrests need pedestrian and
-police positions from RAM. Use 2-3 seeds per comparison:
+the baseline and the demonstration source. Use 2-3 seeds per comparison:
 single-seed runs 3-5 could not separate changes from variance.
 
 **Do not tune the PPO reward function (`gta1env/ram.py`) further.** The

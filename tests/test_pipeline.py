@@ -506,6 +506,40 @@ def test_options():
     check("drives on when clear", gear(drv._act(dict(st, cars=[], wanted=0))) == 1)
     check("drives on when wanted", gear(drv._act(dict(busy, wanted=1))) == 1)
 
+    # Police: sprite 0x49 at car +0xCC; officers are peds with id >= 0xE0.
+    from options import (PED_BASE, PED_STRIDE, POLICE_SPRITE, is_police,
+                         read_peds)
+    ram[o + 0xCC:o + 0xCE] = (POLICE_SPRITE, 0)
+    check("is_police", is_police(ram, 3) and not is_police(ram, 4))
+    for k, pid, z in ((0, 0xE6, 0x00FE0000), (4, 0xCF, 0x00FE0000),
+                      (7, 0x0E, 0x00FE0000), (2, 0xD4, 0x00FEFFFF)):
+        p = PED_BASE + k * PED_STRIDE
+        ram[p + 4:p + 8] = np.frombuffer(int((9000 + k) * 65536).to_bytes(4, "little"), np.uint8)
+        ram[p + 8:p + 12] = np.frombuffer(int(7700 * 65536).to_bytes(4, "little"), np.uint8)
+        ram[p + 0xC:p + 0x10] = np.frombuffer(z.to_bytes(4, "little"), np.uint8)
+        ram[p + 0x18:p + 0x1A] = (pid & 0xFF, pid >> 8)
+    check("read_peds: officer, occupant, walker; player left out",
+          read_peds(ram) == [(0, 9000.0, 7700.0, True, False),
+                             (2, 9002.0, 7700.0, False, True),
+                             (7, 9007.0, 7700.0, False, False)])
+
+    # police=True: a police car ahead in the lane at speed means hold back
+    # (throttle against the motion close up); not when wanted, not for an
+    # oncoming one, and the plain driver ignores it.
+    def driving(**kw):
+        d = DriveTo((2000.0, 1000.0), radius=50.0, budget=100, **kw)
+        d.start(st)
+        d.hist = [(1000.0 - 12 * k, 1000.0) for k in range(9, -1, -1)]
+        d.t = 20
+        return d
+    patrol = dict(st, cars=[], police=[(30, 1070.0, 1010.0, 256)], wanted=0)
+    check("holds back behind police", driving(police=True)._act(patrol) == BACK)
+    check("police ignored without the flag", gear(driving()._act(patrol)) == 1)
+    check("no hold when wanted",
+          gear(driving(police=True)._act(dict(patrol, wanted=1))) == 1)
+    check("no hold for oncoming police", gear(driving(police=True)._act(
+        dict(patrol, police=[(30, 1070.0, 1010.0, 768)]))) == 1)
+
     # Stopping is throttle against the motion (the brake button reverses
     # a stopped car), and neither wait nor exit_car may use anything else.
     w = Wait(budget=50)

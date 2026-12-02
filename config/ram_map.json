@@ -1,4 +1,100 @@
 {
+  "arrays": {
+    "cars": {
+      "base": 2147597220,
+      "count": 33,
+      "fields": {
+        "heading": {
+          "note": "1024 per turn, 0 south, 256 east, 512 north; read-only",
+          "offset": 132,
+          "size": 2
+        },
+        "model": {
+          "note": "pointer to the model record (0x8015xxxx): u16 width +0, length +2, sprite +6, model id byte +0x17 (police: 4)",
+          "offset": 212,
+          "size": 4
+        },
+        "sprite": {
+          "note": "model sprite number (copy of model record +6); 0x49 = police car",
+          "offset": 204,
+          "size": 2
+        },
+        "x": {
+          "note": "16.16; writing x and y relocates the car",
+          "offset": 0,
+          "scale": 1.52587890625e-05,
+          "signed": true,
+          "size": 4
+        },
+        "y": {
+          "note": "16.16",
+          "offset": 4,
+          "scale": 1.52587890625e-05,
+          "signed": true,
+          "size": 4
+        }
+      },
+      "note": "car records; base is the x field, not necessarily the struct start. A slot keeps its last values after its car despawns; no liveness byte is known. Slots 22-32 held the 11 police cars in every state looked at. Reader: learning/options/options.py read_cars / is_police",
+      "stride": 572
+    },
+    "peds": {
+      "base": 2147665608,
+      "count": 50,
+      "fields": {
+        "heading": {
+          "note": "1024 per turn; the player's is heading 0x8002C97E",
+          "offset": 22,
+          "size": 2
+        },
+        "id": {
+          "note": "object id: player 0xCF; officers 0xE0 and up (0xE6, 0xE8 seen); car occupants 0xC0-0xDF; walkers below 0xC0",
+          "offset": 24,
+          "size": 2
+        },
+        "leader": {
+          "note": "pointer to the record of the ped this one follows (walking groups), else 0",
+          "offset": 0,
+          "size": 4
+        },
+        "remap": {
+          "note": "palette: 0 for officers and most car occupants, nonzero for walkers",
+          "offset": 26,
+          "size": 1
+        },
+        "sprite": {
+          "note": "animation frame: 0x28x-0x2Bx walking civilians, 0x2D9 in a car, 0x340-0x36F officers (shared with some running civilians)",
+          "offset": 20,
+          "size": 2
+        },
+        "target_id": {
+          "note": "id of the object this ped is after (an officer chasing: the player's 0xCF; a group follower: its leader), 0xFFFF none",
+          "offset": 30,
+          "size": 2
+        },
+        "x": {
+          "note": "16.16",
+          "offset": 4,
+          "scale": 1.52587890625e-05,
+          "signed": true,
+          "size": 4
+        },
+        "y": {
+          "note": "16.16",
+          "offset": 8,
+          "scale": 1.52587890625e-05,
+          "signed": true,
+          "size": 4
+        },
+        "z": {
+          "note": "0x00FE0000 on the ground, 0x00FEFFFF sitting in a car, 0x00FF0000 getting in or out; larger while thrown by a hit",
+          "offset": 12,
+          "size": 4
+        }
+      },
+      "note": "people; slot 4 is the player (player_x = slot 4's x). Slots 0-3: car occupants and officers; 5 and up: walkers. Other data from slot 50; at most 21 slots in use over 24 drives. A slot keeps its last values after its ped despawns. Reader: learning/options/options.py read_peds",
+      "stride": 168
+    }
+  },
   "fields": {
     "ammo_flame": {
       "address": 2147664980,

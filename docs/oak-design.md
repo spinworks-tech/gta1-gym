@@ -1,6 +1,6 @@
 This page records why the options agent in [`learning/options/`](https://github.com/spinworks-tech/gta1-gym/tree/ram-map-missions/learning/options) is built the way it is: the decisions, what each one was a response to, and what was tried and dropped. Results and how to run it are in the [README there](https://github.com/spinworks-tech/gta1-gym/blob/ram-map-missions/learning/options/README.md). The plan it follows is [discussion #3](https://github.com/spinworks-tech/gta1-gym/discussions/3); progress is in [#4](https://github.com/spinworks-tech/gta1-gym/discussions/4).
 
-Status, 2026-12-02: the manager and the workers are scripted. Nothing is learned yet. "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
+Status, 2026-12-02: the manager and the workers are scripted (v3, with the police rule on by default: 155 of 160 deliveries over four starts). Nothing is learned yet. "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
 
 ## The problem it answers
 
@@ -13,7 +13,7 @@ Job 1 in GTA 1 is: walk to a phone, walk 3,800 units to a car, get in, drive 3,4
 
 ```mermaid
 flowchart TD
-  RAM["PS1 RAM, read every step<br/>position, in-vehicle flag, arrow target,<br/>score, wanted, car records"]
+  RAM["PS1 RAM, read every step<br/>position, in-vehicle flag, arrow target,<br/>score, wanted, car records<br/>(incl. police cars)"]
   MAP["Road map<br/>driven cells + driven moves, A* waypoints"]
   MGR["Manager<br/>picks the option and its goal,<br/>preempts when the arrow moves"]
   OPT["Option<br/>goal, termination from RAM, step budget,<br/>action mask"]
@@ -76,7 +76,7 @@ Known traps with the arrow, each of which cost a bug:
 
 ### 5. The scripted workers see what a learned worker would see
 
-Heading, bearing to the goal, distance, speed. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have.
+Heading, bearing to the goal, distance, speed, and (since v3) the positions and headings of police cars. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have: a learned `drive_to` gets the police cars as input too.
 
 ### 6. The road map is experience, not level data
 
@@ -94,6 +94,24 @@ The emulator is deterministic and so is the manager. With only a random number o
 
 Sticky actions also forced one design change: an option is told which action really ran, because the game ignores a forward press that directly follows a reverse press, and the release in between must be judged on what the game saw.
 
+### 8. Arrests: follow the patrol car, do not pass it
+
+In v2, arrests were 12 of the 19 failures and a wanted level started in about 45% of drives. Issue [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) located the pedestrian array (50 records of 0xA8 bytes; officers have id ≥ 0xE0) and the police cars (car slots 22-32, sprite 0x49). The traces then showed that pedestrians were not the problem: **all 9 logged wanted levels from Jimmy's car began with rear-ending one slow patrol car** that drives the job 1 route, 50-80 units ahead and going the same way.
+
+So the rule is narrow. `drive_to` coasts when a police car is ahead in a ±60-unit lane, going our way and closer than 100 + 10 × speed, and brakes inside 100 + 4 × speed. It does nothing once wanted (stopping is how you get arrested), for oncoming police cars, from a standstill (a parked police car cannot block a leg), or for more than 120 steps per leg.
+
+| start | v2 | v3 (police rule) |
+|---|---|---|
+| route far | 40/40 | 40/40 |
+| in Jimmy's car | 35/40 | 40/40 |
+| job 1 accepted | 35/40 | 38/40 |
+| game opening | 31/40 | 37/40 |
+| all four, seed 1000 | 141/160 | **155/160** (p = 0.005) |
+
+Arrests went 12 → 2 and wanted levels started 44 → 10 (p = 4e-7). A second seed from Jimmy's car agrees: 33/40 → 38/40. The cost is about 60 extra steps per delivery from trailing the patrol car. It is on by default; `run_scripted.py --no-police` gives v2.
+
+The pedestrian reader (`read_peds`) is in the code but no worker uses it yet.
+
 ## Tried and dropped
 
 | idea | result | why it is off |
@@ -105,7 +123,7 @@ Sticky actions also forced one design change: an option is told which action rea
 
 ## Open questions
 
-- **Arrests are the main remaining failure** (12 of 19). A wanted level starts in about 45% of drives. Pedestrian and police positions are not read from RAM yet.
+- **What is left after the police rule?** 5 failures in 160: 2 arrests at wanted 1 near the garage, 3 timeouts from the opening where the walk to the car ran late. Walking speed (about 2 units per step) is now the bigger limit from the opening.
 - **What should a learned manager choose?** A waypoint every K steps, or an option plus a waypoint. The second is closer to OaK and has a much smaller action space.
 - **How short must a `drive_to` leg be to learn?** Progress-only shaping worked from 250 units and failed from 3,400. The plan is 300-800.
 - **Where does knowledge go?** The "K" in OaK is a model of what each option does. The road map is a hand-built instance of it for `drive_to`. A learned option model would replace the map.
@@ -114,9 +132,9 @@ Sticky actions also forced one design change: an option is told which action rea
 
 In suggested order:
 
-1. [#10](https://github.com/spinworks-tech/gta1-gym/issues/10) Re-run random and Dreamer baselines with sticky actions, so every arm is measured the same way.
-2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests.
+1. [#10](https://github.com/spinworks-tech/gta1-gym/issues/10) Re-run random and Dreamer baselines with sticky actions, so every arm is measured the same way. Done.
+2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests. Done on `ram-map-missions` (v3 police rule, arrests 12 → 2).
 3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination.
 4. [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) Learned manager on mission reward only.
 5. [#7](https://github.com/spinworks-tech/gta1-gym/issues/7) Car-slot liveness and car damage, then retry taking a car on foot.
-6. [#11](https://github.com/spinworks-tech/gta1-gym/issues/11) Re-record the videos with the v2 manager.
+6. [#11](https://github.com/spinworks-tech/gta1-gym/issues/11) Re-record the videos with the current (v3) manager.

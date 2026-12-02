@@ -63,6 +63,51 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Result v3: police rule (2026-12-02, issue #6, `runs/options/police/`)
+
+The pedestrian and police records are now known (`docs/ram-map.md`,
+*People, cars and police*). The finding that mattered is about the cars,
+not the pedestrians. **Every wanted level logged on the scripted route,
+9 of 9 over 24 drives from Jimmy's car, began with rear-ending the patrol
+car** (car slot 30, police sprite `0x49`). It was 50-80 units ahead,
+centre to centre, within ±50 laterally, and going the same way at 0-16
+units per step against our 12-25. No pedestrian was involved.
+
+`drive_to(police=True)` reads the police cars from RAM. It is **on by
+default** since v3: `ScriptedManager(police=True)`, and `run_scripted.py
+--no-police` turns it off to reproduce v2. When a police car is ahead
+in a ±60-unit lane, going our way and closer than 100 + 10 × speed,
+`drive_to` coasts. Inside 100 + 4 × speed it brakes, so it follows the police car and does not pass it. It skips this
+once wanted (stopping gets us arrested) and for oncoming police cars. It
+holds for at most 120 steps per leg, and never from a standstill, so a
+parked police car cannot end a drive. Same protocol as v2: sticky 0.1,
+40 episodes per start, 4 env processes. "v2" below is the same code with
+`--no-police`; at seed 1000 its stats are byte-identical to
+`runs/options/v2/`.
+
+| start | v2 | v3 (police) | wanted started v2 / v3 | arrests v2 / v3 |
+|---|---|---|---|---|
+| route far | 40/40 | 40/40 | 0 / 0 | 0 / 0 |
+| in Jimmy's car, seed 1000 | 35/40 | **40/40** | 19 / 1 | 4 / 0 |
+| in Jimmy's car, seed 3000 | 33/40 | **38/40** | 13 / 4 | 6 / 1 |
+| job 1 accepted | 35/40 | 38/40 | 13 / 5 | 4 / 2 |
+| game opening | 31/40 | 37/40 | 12 / 4 | 4 / 0 |
+| all four (seed 1000) | 141/160 | **155/160** | 44 / 10 | 12 / 2 |
+
+Fisher, pooled at seed 1000: deliveries p = 0.005, arrests p = 0.011,
+wanted levels started p = 4e-7. From Jimmy's car over both seeds:
+arrests 10/80 → 1/80 (p = 0.009), deliveries 68/80 → 78/80 (p = 0.009).
+The cost is speed: the median steps to pay from Jimmy's car went from
+925 to 980-1,030, from trailing a slow patrol car.
+
+What is left: 3 arrests in 160 + 80 episodes, near the garage
+(7415-7480, 6620-6800) and on the leg to Jimmy's car (6838, 7891), all
+at wanted 1. The 3 timeouts from the opening finished the walk late
+(job accepted at steps 1,594-2,324). Pedestrians were never the cause,
+so `read_peds` is not used by any worker yet. A first, buggy version
+(the first held step coasted instead of braking) got 78/80 and 2 arrests
+from Jimmy's car; it is kept as `police_prefix_s*`.
+
 ## Result v2 (2026-12-02, 40 episodes per start, `runs/options/v2/`)
 
 Delivered = drove Jimmy's car into Dulli's garage for the +$20,000
@@ -166,7 +211,7 @@ Where v2 still fails (19 of 160):
   (8950, 8090) where the route leaves a pavement into a patrolling
   police car. Most wanted drives still deliver; the arrests are the ones
   that then stall for ~40 steps (the corner at (7040, 8700), the garage
-  door). No pedestrian or police positions are read yet.
+  door). Addressed by the police rule in v3 (see above): 12 → 2.
 - **Timeouts, 6**: four from the opening, where a delivery takes a
   median 3,811 of 4,500 steps on foot.
 - **One death on foot** on the walk to the phone. The "five identical
@@ -309,9 +354,9 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
    and plug them in through the `Option.act` interface. The scripted
    manager stays, which isolates the worker comparison. Evaluate with
    `--sticky 0.1` and 40 episodes per start, 2-3 seeds.
-2. **Arrests.** Find pedestrian and police positions in RAM (the car
-   array was found by stride from one known record; the same search
-   should work), or keep routes off pavements with a lane-level map.
+2. **Arrests.** Done for the main cause (v3 police rule, 12 → 2 in
+   160). The 2-3 left happen at wanted 1 near the garage; `read_peds`
+   gives officer positions if a worker should steer clear of them.
 3. **Speed on foot.** Car taking needs slot liveness and car damage
    first (see "Tried and not shipped").
 4. **Learned manager** on mission reward only, choosing waypoints or

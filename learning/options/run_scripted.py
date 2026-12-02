@@ -80,7 +80,7 @@ def read_state(info):
 
 
 def _worker(job):
-  start, seed, episodes, out, length, trace, sticky, cars = job
+  start, seed, episodes, out, length, trace, sticky, cars, police = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -90,7 +90,8 @@ def _worker(job):
       death_penalty=0, distance_scale=0, novelty_scale=0, respawn_distance=0,
       reward_clip=1e9), seed=seed)
   env.set_boot_states([start])
-  mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1)
+  mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1,
+                        police=police)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -116,13 +117,18 @@ def main():
                   help='0: no car records; 1: read them (heading, which '
                   'car is the job\'s); 2: also take a standing car for '
                   'long legs on foot (worse from the opening: 16/40)')
+  ap.add_argument('--police', action=argparse.BooleanOptionalAction,
+                  default=True,
+                  help='drive_to holds back behind a police car ahead '
+                  'instead of running into it (needs --cars >= 1); '
+                  '--no-police reproduces v2')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
   per = [args.episodes // args.procs + (i < args.episodes % args.procs)
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
-           args.length, args.trace, args.sticky, args.cars) for i, k in enumerate(per) if k]
+           args.length, args.trace, args.sticky, args.cars, args.police) for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])
   else:

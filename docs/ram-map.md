@@ -24,6 +24,8 @@ How each address was found: compare RAM across conditions, then **write** each c
 | `ammo_pistol` | `0x8002C451` | u8 | rounds; cleared on death *and* arrest | authoritative |
 | status banner | `0x8004431C` | C string(s) | `"WASTED!"`, `"MISSION"`+`"FAILED!"` | text |
 | brief | `0x800444DC` | C string | message box; arrests write `"Criminal Record …"` | text |
+| people | `0x8002C6C8` + 0xA8·k, k < 50 | records | x/y 16.16 at +4/+8; slot 4 is the player; officers have id ≥ `0xE0` at +0x18 | read |
+| cars | `0x8001BBA4` + 0x23C·k, k < 33 | records | x/y 16.16 at +0/+4; sprite `0x49` at +0xCC = police (slots 22–32) | x/y writable |
 
 `info["status_banner"]` reports the status banner, joined as `"MISSION FAILED!"`.
 
@@ -173,11 +175,41 @@ The follow-up ("talk to Jimmy at the South West Park subway") starts an on-scree
 - `mission_timer_hud` at `0x80044A80` is the **HUD copy**. Setting it to 60 makes the HUD count on until step 1515, but the job still failed at step 600. It is good as an observation ("seconds left") and does nothing as a control.
 - The value the game actually checks lives in mission-script state at `0x800354E4` (int32). The low half moves forward like a script program counter (`0x5A…0xB6`). The high half, `0x800354E6`, is a working register the script waits on. Setting it to 60 moved the failure from step 600 to step 2321. That register holds other things at other points in the script, so use it only for diagnostics. Don't treat it as a general timer.
 
+## People, cars and police
+
+![officer and police car](images/ram/police_arrest.png)
+
+Step 25 after the scripted driver rear-ended the patrol car (wanted 1). The officer has got out of the police car behind and is walking to the driver's door. Its record's target id is the player's id. About 20 steps later it pulls the driver out, and the arrest follows ~15 steps after that.
+
+**People** are 0xA8-byte records in an array from `0x8002C6C8`, 50 slots. The player is slot 4, so `player_x` (`0x8002C96C`) is slot 4's x field. Slots 0–3 hold car occupants and officers, and slots 5 and up hold walkers. Offsets within a record:
+
+| offset | type | what |
+|---|---|---|
+| `+0x00` | ptr | record of the ped this one follows (walking groups), else 0 |
+| `+0x04 / +0x08` | i32 16.16 | x / y |
+| `+0x0C` | u32 | z: `0x00FE0000` on the ground, `0x00FEFFFF` sitting in a car, `0x00FF0000` getting in or out, larger while thrown by a hit |
+| `+0x14` | u16 | sprite frame: `0x28x–0x2Bx` walking civilians, `0x2D9` in a car, `0x340–0x36F` officers (some running civilians use these too) |
+| `+0x16` | u16 | heading, 1024 per turn (the player's is `heading` at `0x8002C97E`) |
+| `+0x18` | u16 | id: player `0xCF`; **officers `0xE0` and up** (`0xE6`, `0xE8` seen); car occupants `0xC0–0xDF`; walkers below `0xC0` |
+| `+0x1A` | u8 | palette: 0 for officers and most car occupants, nonzero for walkers |
+| `+0x1E` | u16 | id of the object this ped is after: a chasing officer holds the player's `0xCF`, a group follower its leader's; `0xFFFF` none |
+
+How it was found: the officer above was not in the array starting at `player_x`. A correlation search over all of RAM against its on-screen track found it at `0x8002C6CC`, four records *before* `player_x`. Over 24 logged drives (28,800 steps), ids `0xE0` and up only ever belonged to on-foot officers with palette 0, and at most 21 slots were in use at once. Slot 50 onwards is other data.
+
+**Cars**: the 33 records from `0x8001BBA4` (stride 0x23C, see `CLAUDE.md`) carry their model. `+0xD4` points to a model record at `0x8015xxxx`: u16 width at +0, length at +2, sprite number at +6. `+0xCC` is a copy of that sprite number. **`0x49` is the police car.** Every officer seen got out of one. Slots 22–32 held the 11 police cars in every state looked at (100% of 950,400 slot-samples). Most are parked at the map edge or by police stations. One, usually slot 30, patrols the job 1 route. Bikes (width 15–16) and trucks (length ~120) are in the same table.
+
+**Neither array has a known liveness byte.** A slot keeps its last values after its object despawns, and slots are reused often (17,500 position jumps over the 24 drives). Two candidate lists were tested and rejected. Heap objects at `0x801Bxxxx` point at live ped records and at car `+0xB8`, but they look like a render list (unreferenced peds still move). A table at `0x8002EA6C + 4·slot` points at walker records' `+0x34`, but 489 of 2,553 moving walker-steps were missing from it. Readers filter by distance instead: `learning/options/options.py` `read_peds`, `read_cars`, `is_police`.
+
+**How wanted levels start on the scripted route.** In all 9 of 9 logged cases, the +10 that starts a wanted level came from rear-ending the patrol car. It was 50–80 units ahead centre to centre, within ±50 laterally, and going the same way at 0–16 units per step against the player's 12–25. No pedestrian was involved.
+
+The camera's centre is a 16.16 pair at `0x800351A8/AC` (z at `+8`). It trails the car by ~70 units at speed and is not the centre of the screen. No screen projection was fitted.
+
 ## Still unknown
 
 - A job-completion counter. `0x8002C44D` was ruled out (it follows the controller input).
 - A byte that is set only during an arrest.
-- Whether a natural (unforced) wanted level gets you arrested in situations other than carjacking.
+- Whether a natural (unforced) wanted level gets you arrested in situations other than carjacking. (Rear-ending the patrol car does: the officer pulls the driver out of a stalled car.)
+- A liveness byte for car and ped slots.
 
 ## Reproducing the screenshots
 

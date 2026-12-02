@@ -53,9 +53,53 @@ def read_cars(ram):
   return out
 
 
+# Car +0xCC (u16) is the model's sprite number, copied from the model
+# record that +0xD4 points to. 0x49 is the police car: every officer seen
+# got out of one, and slots 22-32 hold the 11 of them (most parked at the
+# map edge; one patrols the job-1 route, and all 9 wanted levels logged
+# over 24 drives from Jimmy's car started by rear-ending it).
+CAR_SPRITE, POLICE_SPRITE = 0xCC, 0x49
+
+
+def is_police(ram, slot):
+  o = CAR_BASE + slot * CAR_STRIDE + CAR_SPRITE
+  return (int(ram[o]) | int(ram[o + 1]) << 8) == POLICE_SPRITE
+
+
+# The game's people (found 2026-12-02): 0xA8-byte records from 0x8002C6C8,
+# x and y as 16.16 at +4 / +8 (so player_x at 0x8002C96C is slot 4's x),
+# z at +0xC (0x00FE0000 on the ground, 0x00FEFFFF sitting in a car),
+# sprite frame u16 at +0x14, heading u16 at +0x16, id u16 at +0x18, remap
+# (palette) byte at +0x1A, target id u16 at +0x1E. Slots 0-3 hold car
+# occupants and officers, 4 the player, 5 up walkers. Other data starts
+# at slot 50; at most 21 slots were in use over 24 drives. Officers have
+# ids 0xE0 and up (0xE6, 0xE8 seen); car occupants 0xC0-0xDF, walkers
+# below 0xC0. As with cars, a slot keeps its last values after its ped
+# despawns.
+PED_BASE, PED_STRIDE, PED_COUNT, PLAYER_SLOT = 0x2C6C8, 0xA8, 50, 4
+PED_IN_CAR = 0x00FEFFFF
+
+
+def read_peds(ram):
+  """[(slot, x, y, officer, in_car)] for every slot with a position on
+  the map, the player's own slot excluded."""
+  out = []
+  for k in range(PED_COUNT):
+    o = PED_BASE + k * PED_STRIDE
+    x = int.from_bytes(bytes(ram[o + 4:o + 8]), 'little', signed=True) / 65536.0
+    y = int.from_bytes(bytes(ram[o + 8:o + 12]), 'little', signed=True) / 65536.0
+    if k == PLAYER_SLOT or not (256.0 < x < 16128.0 and 256.0 < y < 16128.0):
+      continue
+    z = int.from_bytes(bytes(ram[o + 0xC:o + 0x10]), 'little')
+    pid = int(ram[o + 0x18]) | int(ram[o + 0x19]) << 8
+    out.append((k, x, y, 0xE0 <= pid < 0x100, z == PED_IN_CAR))
+  return out
+
+
 # What the game tells us. Built from the env's info dict once per step.
 def read(info, ram=None):
   st = _read(info, read_cars(ram) if ram is not None else [])
+  st['police'] = [c for c in st['cars'] if is_police(ram, c[0])]
   if st['mode'] == IN_CAR:
     # The heading at 0x8002C97E freezes for stretches of 10-30 steps in a
     # car while the car goes on turning (18 of 140 steps in one borrowed
@@ -180,6 +224,7 @@ class WalkTo(Option):
     self.maneuver = []       # committed actions (stuck recovery)
     self.settle = 0
     self.bumps = 0
+    self.held = 0            # steps spent holding back behind police
 
   def _status(self, st):
     if st['mode'] != ON_FOOT:
@@ -254,8 +299,14 @@ class DriveTo(Option):
                        BACK_L, BACK_R, BRAKE})
 
   def __init__(self, goal, radius=64.0, budget=400, slow_radius=200.0,
-               cruise=9.0, patient=0.0, passable=True, avoid=False):
+               cruise=9.0, patient=0.0, passable=True, avoid=False,
+               police=False):
     super().__init__(goal, radius, budget)
+    # police: follow a police car that is ahead in our path instead of
+    # running into it. Every wanted level in 24 logged drives from
+    # Jimmy's car began as +10 for rear-ending the patrol car, 50-80 units
+    # centre to centre, while it went our way at 0-16 units per step.
+    self.police = police
     # passable: a waypoint that ends up beside or behind the car counts
     # as reached. Off for the points that square the car up on a door.
     self.passable = passable
@@ -278,6 +329,7 @@ class DriveTo(Option):
     self.turns = 0
     self.settle = 0
     self.bumps = 0
+    self.held = 0            # steps spent holding back behind police
 
   def _status(self, st):
     if st['mode'] != IN_CAR:
@@ -305,6 +357,9 @@ class DriveTo(Option):
     rev_turn = BACK_R if rel < 0 else BACK_L
     fwd_turn = FWD_L if rel < 0 else FWD_R
     turn = LEFT if rel < 0 else RIGHT
+    hold = self._hold(st, speed) if self.police else None
+    if hold is not None:
+      return hold
     if self.maneuver:
       a = self.maneuver.pop(0)
       self.msteps += 1
@@ -386,6 +441,35 @@ class DriveTo(Option):
       # swung off the avenue at (6800, 7800) onto the railway at x 7130).
       return turn
     return fwd_turn if steer else FWD
+
+  HOLD_LANE, HOLD_GAP, HOLD_MAX = 60.0, 100.0, 120
+
+  def _hold(self, st, speed):
+    """Brake or coast behind a police car ahead in our path; None when
+    there is none. Not once wanted (stopping gets us arrested), not while
+    a maneuver runs, and not for more than HOLD_MAX steps per leg (a
+    parked patrol car must not end the drive)."""
+    if (st.get('wanted') or self.maneuver or self.held >= self.HOLD_MAX
+        or speed < 1.0 and self.held == 0):
+      return None
+    face = face_angle(st['heading'])
+    for _, cx, cy, h in st.get('police', ()):
+      dx, dy = cx - st['x'], cy - st['y']
+      dd = math.hypot(dx, dy)
+      if dd < 12.0 or dd > self.HOLD_GAP + 10.0 * speed + self.HOLD_LANE:
+        continue                 # our own car, or far away
+      ang = wrap(math.atan2(dy, dx) - face)
+      f, lat = dd * math.cos(ang), dd * math.sin(ang)
+      oncoming = abs(wrap(face_angle(h) - face)) > 2.0
+      if f <= 0.0 or abs(lat) > self.HOLD_LANE or oncoming:
+        continue
+      if f > self.HOLD_GAP + 10.0 * speed:
+        continue                 # ahead, but far enough at this speed
+      self.held += 1
+      a = self.stop(st) if f < self.HOLD_GAP + 4.0 * speed else COAST
+      self.hist = self.hist[-1:]   # holding still is not being stuck
+      return a
+    return None
 
   def _ahead(self, st, speed, lane=30.0):
     """(forward distance, lateral offset) of the nearest car in the lane

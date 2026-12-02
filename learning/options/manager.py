@@ -49,8 +49,9 @@ WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entr
 
 class ScriptedManager:
 
-  def __init__(self, roadmap=None, ram=None, take_cars=True):
+  def __init__(self, roadmap=None, ram=None, take_cars=True, police=True):
     self.roadmap = roadmap or Roadmap.load()
+    self.police = police     # drive_to follows police cars (needs ram)
     self.ram = ram           # env.ram, for the car records; None = no cars
     self.take_cars = take_cars
     self.option = None
@@ -158,8 +159,8 @@ class ScriptedManager:
         return ExitCar()
       # Already tried on foot and the arrow still points here: it wants
       # the vehicle itself at the target (a garage): nose in and wait.
-      return DriveTo(self.final_goal(), radius=8.0, budget=LEG_BUDGET,
-                     slow_radius=200.0, patient=200.0)
+      return self._drive(self.final_goal(), radius=8.0, budget=LEG_BUDGET,
+                         slow_radius=200.0, patient=200.0)
     if st['mode'] == ON_FOOT:
       self.taken = False
       self.taking = None
@@ -209,17 +210,20 @@ class ScriptedManager:
       self.reached = True
       return self._choose(st)
     if self.taken and last:
-      return DriveTo(self.plan[0], radius=stop, budget=2 * LEG_BUDGET,
-                     slow_radius=260.0)
+      return self._drive(self.plan[0], radius=stop, budget=2 * LEG_BUDGET,
+                         slow_radius=260.0)
     if not last and len(self.plan) <= strict:
-      return DriveTo(self.plan[0], radius=STRICT_RADIUS, budget=LEG_BUDGET,
-                     slow_radius=220.0, cruise=6.0, passable=False)
+      return self._drive(self.plan[0], radius=STRICT_RADIUS, budget=LEG_BUDGET,
+                         slow_radius=220.0, cruise=6.0, passable=False)
     # Only the final leg slows down: waypoint legs are ~100 units, shorter
     # than the slow radius, and a car held at crawling speed cannot steer.
-    return DriveTo(self.plan[0], radius=48.0 if last else WAYPOINT_RADIUS,
-                   budget=LEG_BUDGET if not last else 2 * LEG_BUDGET,
-                   slow_radius=200.0 if last else 0.0,
-                   patient=160.0 if last else 0.0)
+    return self._drive(self.plan[0], radius=48.0 if last else WAYPOINT_RADIUS,
+                       budget=LEG_BUDGET if not last else 2 * LEG_BUDGET,
+                       slow_radius=200.0 if last else 0.0,
+                       patient=160.0 if last else 0.0)
+
+  def _drive(self, goal, **kw):
+    return DriveTo(goal, police=self.police, **kw)
 
   def executed(self, a):
     """Tell the running option which action the env really ran (sticky
