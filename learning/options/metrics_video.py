@@ -164,7 +164,7 @@ def main():
       death_penalty=0, distance_scale=0, novelty_scale=0, respawn_distance=0,
       reward_clip=1e9), seed=args.seed, render_mode='rgb_array')
   env.set_boot_states([args.start])
-  mgr = ScriptedManager()
+  mgr = ScriptedManager(ram=env.ram, take_cars=False)
   for _ in range(args.episode):
     run_episode(env, mgr, args.length)
 

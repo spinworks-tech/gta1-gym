@@ -33,14 +33,49 @@ COAST, FWD, BACK, LEFT, RIGHT, FWD_L, FWD_R, BACK_L, BACK_R, BRAKE = range(10)
 FIRE, FWD_FIRE, ENTER_EXIT, NEXT_WEAPON = 10, 11, 12, 13
 ON_FOOT, IN_CAR = 2, 0
 
+# The game's car records (found 2026-12-02 from job 1's car at 0x8001C258):
+# 33 slots of 0x23C bytes from 0x8001BBA4, x and y as 16.16 at +0 / +4,
+# heading (1024 per turn) at +0x84. Slot 3 is Jimmy's car, slot 7 the one
+# parked beside the spawn point; traffic was seen in slots 12-21 and 30. A slot keeps its last position when
+# its car despawns, so a listed car may not be there.
+CAR_BASE, CAR_STRIDE, CAR_COUNT = 0x1BBA4, 0x23C, 33
+
+
+def read_cars(ram):
+  """[(slot, x, y, heading)] for every slot with a position on the map."""
+  out = []
+  for k in range(CAR_COUNT):
+    o = CAR_BASE + k * CAR_STRIDE
+    x = int.from_bytes(bytes(ram[o:o + 4]), 'little', signed=True) / 65536.0
+    y = int.from_bytes(bytes(ram[o + 4:o + 8]), 'little', signed=True) / 65536.0
+    if 256.0 < x < 16128.0 and 256.0 < y < 16128.0:
+      out.append((k, x, y, int(ram[o + 0x84]) | int(ram[o + 0x85]) << 8))
+  return out
+
+
 # What the game tells us. Built from the env's info dict once per step.
-def read(info):
+def read(info, ram=None):
+  st = _read(info, read_cars(ram) if ram is not None else [])
+  if st['mode'] == IN_CAR:
+    # The heading at 0x8002C97E freezes for stretches of 10-30 steps in a
+    # car while the car goes on turning (18 of 140 steps in one borrowed
+    # car); the car's own record does not.
+    for _, x, y, h in st['cars']:
+      if abs(x - st['x']) + abs(y - st['y']) < 16.0:
+        st['heading'] = float(h)
+        break
+  return st
+
+
+def _read(info, cars):
   return dict(
+      cars=cars,
       x=float(info.get('ctrl_x', 0.0)), y=float(info.get('ctrl_y', 0.0)),
       mode=int(info.get('ctrl_mode', ON_FOOT)),
       heading=float(info.get('heading', 0.0)),
       target=(float(info.get('target_x', 0.0)), float(info.get('target_y', 0.0))),
       score=int(info.get('score', 0)), lives=int(info.get('lives', 0)),
+      wanted=int(info.get('wanted', 0)),
       no_job=int(info.get('no_job', 1)), stage=int(info.get('mission_stage', 0)),
       failed='FAILED' in (info.get('status_banner', '') or ''))
 
@@ -110,6 +145,21 @@ class Option:
       a = COAST            # release between reverse and forward
     self.last = a
     return a, 'running'
+
+  def velocity(self, st):
+    """Units per step along the facing: negative = rolling backwards."""
+    if len(self.hist) < 2:
+      return 0.0
+    (ax, ay), (bx, by) = self.hist[-2], self.hist[-1]
+    f = face_angle(st['heading'])
+    return (bx - ax) * math.cos(f) + (by - ay) * math.sin(f)
+
+  def stop(self, st):
+    """Action that brings a car to rest: throttle against the motion.
+    (BRAKE is no use: it stops no faster than coasting, and held on a
+    stopped car it reverses it.)"""
+    v = self.velocity(st)
+    return BACK if v > 2.0 else FWD if v < -2.0 else COAST
 
   def moved(self, n=6):
     if len(self.hist) <= n:
@@ -198,13 +248,21 @@ class EnterCar(Option):
 
 class DriveTo(Option):
   name = 'drive_to'
+  CORNER_REL, CORNER_SPEED = 0.9, 9.0
   # enter_exit is masked out: it is not an action inside drive_to.
   allowed = frozenset({COAST, FWD, BACK, LEFT, RIGHT, FWD_L, FWD_R,
                        BACK_L, BACK_R, BRAKE})
 
   def __init__(self, goal, radius=64.0, budget=400, slow_radius=200.0,
-               cruise=9.0, patient=0.0):
+               cruise=9.0, patient=0.0, passable=True, avoid=False):
     super().__init__(goal, radius, budget)
+    # passable: a waypoint that ends up beside or behind the car counts
+    # as reached. Off for the points that square the car up on a door.
+    self.passable = passable
+    # avoid: steer round and lift off for a car in the lane ahead. Off by
+    # default: over 40 episodes from Jimmy's car it changed nothing
+    # (37/40 without, 35-37/40 with).
+    self.avoid = avoid
     self.slow_radius = slow_radius
     self.cruise = cruise      # units per step allowed near the goal
     # Within `patient` units of the goal a blocked car keeps nosing
@@ -230,7 +288,7 @@ class DriveTo(Option):
     # A waypoint (not a final goal) that is close but beside or behind
     # us has been passed: circling back to touch it is pointless (the
     # turning circle at speed is wider than the waypoint radius).
-    if (not self.patient and d <= 2 * self.radius
+    if (self.passable and not self.patient and d <= 2 * self.radius
         and abs(rel_angle(st, self.goal)) > 1.4 and self.t > 3):
       return 'success'
     return 'running'
@@ -238,7 +296,9 @@ class DriveTo(Option):
   def _act(self, st):
     rel = rel_angle(st, self.goal)
     d = dist(st, self.goal)
-    speed = self.moved(1)
+    # Positions update unevenly (15, 31, 16 units on successive steps at a
+    # steady speed), so speed is averaged over three steps.
+    speed = self.moved(3) / 3.0 if len(self.hist) > 3 else self.moved(1)
     # Reversing with the wheel turned swings the nose the other way from
     # a forward turn: forward-left raises the heading, reverse-left lowers
     # it. So to bring a goal on the left (rel < 0) round, reverse-right.
@@ -263,6 +323,13 @@ class DriveTo(Option):
     if self.settle:
       self.settle -= 1
     elif self.t > 8 and self.moved(6) < 6.0 and d < self.patient:
+      if abs(rel) > 0.25 and d > self.radius:
+        # Blocked at the door and not square to it: the door does not
+        # open for a car at an angle (190 steps at 36 degrees off, shut).
+        # Back straight out and come in again steering.
+        self.maneuver = [BACK] * 14
+        self.msteps = 0
+        return self.maneuver.pop(0)
       self.hist = self.hist[-7:]
       return FWD if self.t % 2 else COAST
     elif self.t > 8 and self.moved(6) < 6.0:
@@ -295,9 +362,46 @@ class DriveTo(Option):
     else:
       steer = 0
     slow = d < self.slow_radius and speed > self.cruise
+    # Only at speed: a slot keeps its position when its car despawns, and
+    # steering round a car that is not there at walking pace gets nowhere.
+    ahead = (self._ahead(st, speed)
+             if self.avoid and d > self.patient and speed >= 4.0
+             and not st.get('wanted') else None)   # wanted: do not lift off
+    if ahead:
+      # A car in our path. Steer to the side it is not on (toward the
+      # goal's side when it is dead ahead), and lift off when it is close:
+      # rear-ending a police car is how most arrests here started.
+      f, lat = ahead
+      left = (rel < 0) if abs(lat) < 6.0 else lat > 0
+      if f < 28.0 + 3.0 * speed and speed > 3.0:
+        return LEFT if left else RIGHT
+      return FWD_L if left else FWD_R
     if slow:
+      if speed > 1.6 * self.cruise and self.velocity(st) > 0:
+        return BACK            # coasting sheds ~1 unit per step per 5 steps
       return turn if steer else COAST
+    if abs(rel) > self.CORNER_REL and speed > self.CORNER_SPEED:
+      # A sharp turn at speed: lift off and steer. Flat out, the turning
+      # circle is ~250 units, wide enough to leave the road (one car
+      # swung off the avenue at (6800, 7800) onto the railway at x 7130).
+      return turn
     return fwd_turn if steer else FWD
+
+  def _ahead(self, st, speed, lane=30.0):
+    """(forward distance, lateral offset) of the nearest car in the lane
+    ahead, lateral negative = to the left; None when the way is clear."""
+    look = 50.0 + 5.0 * speed
+    best = None
+    for _, cx, cy, _ in st.get('cars', ()):
+      dx, dy = cx - st['x'], cy - st['y']
+      dd = math.hypot(dx, dy)
+      if dd < 12.0 or dd > look + lane:      # ourselves, or far away
+        continue
+      ang = wrap(math.atan2(dy, dx) - face_angle(st['heading']))
+      f, lat = dd * math.cos(ang), dd * math.sin(ang)
+      if 0.0 < f < look and abs(lat) < lane and (best is None or f < best[0]):
+        best = (f, lat)
+    return best
 
 
 class ExitCar(Option):
@@ -305,17 +409,17 @@ class ExitCar(Option):
   on-foot. Used when the arrow's target is reached in a vehicle that is
   not the one the job wants (e.g. a passing car taken to reach Jimmy's)."""
   name = 'exit_car'
-  allowed = frozenset({COAST, BRAKE, ENTER_EXIT})
+  allowed = frozenset({COAST, FWD, BACK, ENTER_EXIT})
 
-  def __init__(self, budget=30):
+  def __init__(self, budget=90):
     super().__init__(None, 0.0, budget)
 
   def _status(self, st):
     return 'success' if st['mode'] == ON_FOOT else 'running'
 
   def _act(self, st):
-    if self.moved(1) > 2.0:
-      return BRAKE
+    if len(self.hist) < 3 or self.moved(2) > 3.0:
+      return self.stop(st)
     return ENTER_EXIT if self.t % 3 == 1 else COAST
 
 
@@ -324,7 +428,7 @@ class Wait(Option):
   settle after entering a vehicle before deciding the vehicle is the
   wrong one: the target lags the ctrl_mode flip by a few steps."""
   name = 'wait'
-  allowed = frozenset({COAST, BRAKE})
+  allowed = frozenset({COAST, FWD, BACK})
 
   def __init__(self, budget=12):
     super().__init__(None, 0.0, budget)
@@ -333,4 +437,4 @@ class Wait(Option):
     return 'success' if self.t >= self.budget else 'running'
 
   def _act(self, st):
-    return BRAKE if self.moved(1) > 2.0 else COAST
+    return self.stop(st)

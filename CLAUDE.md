@@ -145,6 +145,18 @@ drive a circle and stop when the heading reads right. Placement inside a
 building is refused (the car snaps back). The garage door message
 ("Wait for the garage door to open…") fires near (7560–7600, 6738).
 
+### Car records (found 2026-12-02)
+
+33 slots of 0x23C bytes from `0x8001BBA4`: x and y (16.16) at +0 / +4,
+heading (1024 per turn) at +0x84. Slot 3 is Jimmy's car (hence
+`0x8001C258`), slot 7 the car parked 64 units from the spawn point at
+(6816, 7643); traffic was seen in slots 12-21 and 30. A slot keeps its
+last position after its car despawns, and no liveness byte is known.
+`learning/options/options.py: read_cars`.
+
+**Use the record's heading when driving.** `heading` (`0x8002C97E`)
+freezes for 10-30 steps at a time in a car while the car keeps turning.
+
 ### The objective arrow's target
 
 `target_x/y` at `0x800442E0/E4` is the point the yellow arrow points at.
@@ -177,7 +189,16 @@ should not pay the jump.
   turns while moving (10-25 units per step at speed, 5-10 reversing);
   on foot 48-96 per step. Walking is ~2 units per step, so the opening's
   phone is 600-850 steps away and Jimmy's car ~1,300 more.
-- Brake (r2) stops no faster than coasting.
+- Brake (r2) stops no faster than coasting, and held on a stopped car
+  it reverses it. Coasting from 20 units per step takes 30+ steps to
+  stop; throttle against the motion ~6.
+- Position updates are uneven (15, 31, 16 units on successive steps at
+  steady speed): average speed over 3 steps.
+- Each park phone is a different job; job 1 is the west booth. The
+  third booth's first target is at (864, 14112).
+- Ramming the job's car moves it, and the arrow follows it.
+- For a few steps after a job is accepted the arrow still points at the
+  booth; pressing `enter_exit` there gets into any car standing by.
 - Jimmy's car has another car parked against its tail; reversing out
   shoves it along. A forward-first three-point turn gets out.
 - The arrow leaves Jimmy's car ~25 steps after entering it; until then
@@ -327,10 +348,24 @@ foot ~2 units/step); accepted failures are arrests/deaths while driving.
 Episodes are near-deterministic (diversity only from `noop_max`), so 20
 episodes are fewer than they look.
 
+**Scripted manager v2 (2026-12-02):** 40 episodes per start with sticky
+actions (`--sticky 0.1`; without them episodes repeat byte for byte and
+v1's 6/20 and 11/20 were misleadingly low). v1 re-run that way: far
+39/40, in car 31/40, accepted 34/40, opening 22/40. v2: 40/40, 35/40,
+35/40, 31/40 (pooled 126 -> 141 of 160, p=0.035; only the opening moved
+clearly). Changes: road map records driven moves and penalises edge and
+thinly driven cells, line-of-sight before skipping a waypoint, squared
+garage approach, heading from the car record, job-1 booth pinned. Tried
+and off by default: taking a standing car for the walk (16/40 from the
+opening) and steering round traffic (no effect). Remaining failures are
+mostly arrests: a wanted level starts in ~45% of drives. Evaluate any
+options change with `learning/options/summarize.py` on 40 sticky episodes.
+
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),
 then a learned manager on mission reward only; the scripted manager is
-the baseline and the demonstration source. Use 2-3 seeds per comparison:
+the baseline and the demonstration source. Arrests need pedestrian and
+police positions from RAM. Use 2-3 seeds per comparison:
 single-seed runs 3-5 could not separate changes from variance.
 
 **Do not tune the PPO reward function (`gta1env/ram.py`) further.** The

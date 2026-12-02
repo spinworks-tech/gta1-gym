@@ -1,16 +1,151 @@
-# Options with RAM-given termination: scripted manager (v1)
+# Options with RAM-given termination: scripted manager
 
 Written for: whoever picks up the options work next (GitHub discussion #3).
 
-First end-to-end deliveries of job 1 from the game opening, with no
-training. Options (`walk_to`, `enter_car`, `drive_to`, `exit_car`,
-`wait`) terminate on RAM state, `enter_exit` does not exist inside
-`drive_to`, and a scripted manager follows the arrow with road waypoints
-planned over positions other policies drove. Workers are scripted
-tank-style controllers on the same RAM features a learned worker would
-see; they are the part meant to be replaced.
+End-to-end deliveries of job 1 from the game opening, with no training.
+Options (`walk_to`, `enter_car`, `drive_to`, `exit_car`, `wait`)
+terminate on RAM state, `enter_exit` does not exist inside `drive_to`,
+and a scripted manager follows the arrow with road waypoints planned
+over positions other policies drove. Workers are scripted tank-style
+controllers on the same RAM features a learned worker would see; they
+are the part meant to be replaced.
 
-## Result (2026-12-01, 20 episodes per start, `runs/options/scripted_v1/`)
+## Architecture
+
+Three layers. Each reads RAM; only the bottom one presses buttons.
+
+```mermaid
+flowchart TD
+  RAM["PS1 RAM, read every step<br/>ctrl_x/y, ctrl_mode, arrow target,<br/>score, wanted, no_job, car records"]
+  MAP["Road map (roadmap.py)<br/>driven cells + driven moves, A* waypoints"]
+  MGR["Manager (manager.py)<br/>picks the option and its goal,<br/>preempts when the arrow moves,<br/>ends the episode on pay / death / arrest"]
+  OPT["Option (options.py)<br/>goal, termination from RAM, step budget,<br/>action mask"]
+  WRK["Worker policy inside the option<br/>scripted controller today, learned next"]
+  ENV["Emulator: 14 primitive actions, frameskip 4"]
+  RAM --> MGR
+  MAP --> MGR
+  MGR -- "option + goal" --> OPT
+  RAM --> OPT
+  OPT -- "masked action set" --> WRK
+  WRK -- "one primitive action" --> ENV
+  ENV --> RAM
+  OPT -- "success / fail / preempted" --> MGR
+```
+
+The manager as a state machine: one state per option, transitions on RAM
+events. From any state, an arrow target that moves more than 128 units
+preempts the option and the manager chooses again; pay, death, arrest,
+`MISSION FAILED!` and the step limit end the episode.
+
+```mermaid
+stateDiagram-v2
+  [*] --> walk_to: on foot
+  [*] --> drive_to: in a vehicle
+  walk_to --> walk_to: waypoint reached, or stuck (replan)
+  walk_to --> enter_car: job accepted and within 48 of the target car
+  enter_car --> wait: ctrl_mode 2 to 0 (arrow still on this car)
+  enter_car --> walk_to: budget spent
+  wait --> drive_to: arrow moved on (preempted)
+  wait --> exit_car: arrow did not move, this is the wrong vehicle
+  exit_car --> walk_to: ctrl_mode 0 to 2
+  drive_to --> drive_to: waypoint reached, or stuck (replan)
+  drive_to --> walk_to: ctrl_mode 0 to 2 (pulled out, or fell out)
+  drive_to --> wait: final goal reached, no pay yet
+  drive_to --> [*]: score jump of 15,000 or more (paid)
+```
+
+| option | mask (of 14 actions) | succeeds when | fails when |
+|---|---|---|---|
+| `walk_to(x, y)` | movement only, no `enter_exit`, no fire | within radius | `ctrl_mode` leaves on-foot; budget |
+| `enter_car(x, y)` | movement + `enter_exit` | `ctrl_mode` 2 to 0 | budget |
+| `drive_to(x, y)` | movement only, no `enter_exit`, no fire | within radius in a vehicle; a waypoint beside the car counts as passed | `ctrl_mode` 0 to 2; budget |
+| `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
+| `wait` | coast, fwd, back | budget elapsed | |
+
+## Result v2 (2026-12-02, 40 episodes per start, `runs/options/v2/`)
+
+Delivered = drove Jimmy's car into Dulli's garage for the +$20,000.
+Both columns use sticky actions (`--sticky 0.1`), so the 40 episodes are
+distinct; "v1" is the 2026-12-01 manager re-run that way
+(`runs/options/v1_sticky/`). Intervals are Wilson 95%.
+
+| start | v1 | v2 | v2 95% | v2 median steps to pay | Fisher p |
+|---|---|---|---|---|---|
+| route far (846 units) | 39/40 | **40/40** | 91-100% | 306 | 1.00 |
+| in Jimmy's car | 31/40 | **35/40** | 74-95% | 925 | 0.38 |
+| job 1 accepted | 34/40 | **35/40** | 74-95% | 2,455 | 1.00 |
+| game opening | 22/40 | **31/40** | 62-88% | 3,811 | 0.06 |
+| all four | 126/160 | **141/160** | | | 0.035 |
+
+`enter_exit` is 0.0-0.5% of actions. Read the table honestly: only the
+opening moved by more than noise, and pooled the gain is modest. The
+bigger finding is about v1's numbers. The 6/20 and 11/20 reported on
+2026-12-01 were dragged down by byte-identical repeats (deterministic
+emulator and manager, 31 possible `noop` counts); with sticky actions the
+same code scores 22/40 and 34/40.
+
+What changed in v2, each from a failure cluster in the v1 traces:
+
+- **Road map records moves, not only cells** (`roadmap.py`). Two driven
+  cells can have a fence between them; the map now also counts each
+  cell-to-neighbour move a car made, and a move never seen costs 25x.
+  Thinly driven cells cost more (1 / 8 / 16 by visit count, was 1 / 2 /
+  4) and cells at the edge of the driven area cost more (pavements,
+  narrow gaps). This removed the stall at (7970, 7525), where v1 squeezed
+  through a park path: 11 of v1's 34 failures.
+  The v2 map is built from the replay buffers of Dreamer runs 2-5
+  (3,884 chunks, 5,094 visited cells); the v1 file is kept beside it as
+  `config/roadmap_v1.npz`.
+- **A waypoint is skipped only if the straight line to the next one is
+  over driven cells** (`clear_line`). Skipping by distance alone cut the
+  corner of the park block at (7060, 8700).
+- **A reached waypoint is dropped.** A stuck car beside a waypoint
+  "passed" it every 4 steps without moving (v1: 800-1,300 `drive_to`
+  successes in an episode, 4 timeouts).
+- **Garage approach**: slow at (7600, 6840), square up at (7500, 6702),
+  then the door. Blocked at the door and more than 0.25 rad off: back out
+  14 steps and come in again. The door stays shut for a car at an angle
+  (190 steps at 36 degrees off).
+- **Heading from the car's own record** while driving. The address
+  `0x8002C97E` freezes for 10-30 steps at a time in some cars while the
+  car keeps turning; the controller then steers blind.
+- **Lift off for sharp turns** (more than 0.9 rad off at more than 9
+  units per step), and brake by throttling against the motion.
+- **Job 1's booth is pinned.** Each booth is a different job; "nearest
+  booth" answered the third one when approached from the east.
+- **Never `enter_car` at the phones.** For a few steps after a job is
+  accepted the arrow still points at the booth; `enter_car` there
+  grabbed a passing car, and the manager then drove it nose-first into
+  Jimmy's car and pushed it 570 units down the road, arrow and all (8 of
+  40 opening episodes in an intermediate build). The manager now tells
+  transport from the job's car by the car records.
+
+Tried and not shipped (both stay in the code, off by default):
+
+- **Taking a standing car for long legs on foot** (`--cars 2`): 16/40
+  from the opening against 31/40 walking. The phone is reached sooner
+  (about 500 steps against about 850), but the borrowed car then stalls on
+  the leg to Jimmy's car (some crawl at 2-3 units per step before the
+  player dies in them, probably damage), or the record it was picked
+  from is stale. Needs a liveness byte for car slots and a damage
+  reading before it is worth another try.
+- **Steering round and lifting off for a car ahead** (`avoid=True`):
+  35-37/40 from Jimmy's car with it, 37/40 without.
+
+Where v2 still fails (19 of 160):
+
+- **Arrests, 12.** A wanted level starts in ~45% of drives, nearly
+  always +10 score at full speed at a handful of fixed spots, e.g.
+  (8950, 8090) where the route leaves a pavement into a patrolling
+  police car. Most wanted drives still deliver; the arrests are the ones
+  that then stall for ~40 steps (the corner at (7040, 8700), the garage
+  door). No pedestrian or police positions are read yet.
+- **Timeouts, 6**: four from the opening, where a delivery takes a
+  median 3,811 of 4,500 steps on foot.
+- **One death on foot** on the walk to the phone. The "five identical
+  deaths at step 683" in v1 were one traffic event repeated.
+
+## v1 result (2026-12-01, 20 episodes per start, `runs/options/scripted_v1/`)
 
 Delivered = drove Jimmy's car into Dulli's garage for the +$20,000 (the
 episode ends there, as in Dreamer run 5). Random and run 5 numbers are
@@ -58,7 +193,9 @@ learning/options/
                    32-unit occupancy grid -> A* waypoints (config/roadmap.npz)
   manager.py       ScriptedManager: picks the option from RAM each step
   run_scripted.py  evaluation harness; writes eval_gta1.py-compatible stats
+  summarize.py     delivery rate with Wilson interval, failures by place
   snapshot.py      screenshots at chosen steps (what a trace cannot show)
+  record.py, metrics_video.py   videos, the second with a live panel
 ```
 
 **Termination from RAM.** `walk_to`: within radius; fails if `ctrl_mode`
@@ -74,7 +211,7 @@ moves more than 128 units (a job phase change).
 back+turn, brake}`; `walk_to`: `{coast, fwd, back, left, right,
 fwd+turn}`; `enter_exit` only in `enter_car` and `exit_car`.
 
-**Manager.** On foot: `walk_to` the arrow target (nearest booth zone
+**Manager.** On foot: `walk_to` the arrow target (job 1's booth
 while the target sits on the phone row) along road waypoints; within 48
 units of a target with a job accepted: `enter_car`. In a vehicle: plan
 waypoints to the target (or to a per-target approach list, see garage),
@@ -84,7 +221,8 @@ arrow stays: `wait` 60 steps, then `exit_car` once, then nose in
 patiently. Every `drive_to` or `walk_to` failure replans from the
 current position.
 
-**Road map.** `config/roadmap.npz` is gitignored (`*.npz`); rebuild it
+**Road map (v1 text below; v2 changes are listed under Result v2).**
+`config/roadmap.npz` is gitignored (`*.npz`); rebuild it
 with `roadmap.py build runs/dreamer_cdp/gta1_state_run*/replay`.
 Index 4-5 of the Dreamer state vector is `ctrl_x/y` and
 index 8 the in-vehicle flag, so the replay buffers of runs 3-5 (2,916
@@ -118,6 +256,21 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
 - Measured: car turn 10-25 heading units per step at speed, ~5-10 in
   reverse; on foot 48-96 per step; walking ~2 units per step; the
   brake button stops no faster than coasting.
+- **Car records** (found 2026-12-02): 33 slots of 0x23C bytes from
+  `0x8001BBA4`; x and y as 16.16 at +0 and +4, heading at +0x84. Slot 3
+  is Jimmy's car, slot 7 the car parked 64 units from the spawn point,
+  traffic comes and goes in slots 12-21 and 30. A slot keeps its last
+  position after its car despawns.
+- **The heading at `0x8002C97E` freezes** for 10-30 steps at a time
+  while driving; the car record's heading does not.
+- **The brake button reverses a stopped car.** Held "until stopped" it
+  rolled a car 100 units backwards. Coasting from 20 units per step
+  takes 30+ steps to stop; throttle against the motion takes ~6.
+- **Each park phone is a different job.** The third booth's first
+  target is at (864, 14112).
+- **Ramming the job's car moves the arrow with it.**
+- Borrowed cars that strayed to x ~7130 (y 7800-8020) killed the player
+  there in 6 episodes: probably the railway line (not checked on screen).
 
 ## Next
 
@@ -125,12 +278,13 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
    `drive_to` on random road-map goals 300-800 units away (short legs,
    where progress-only shaping is known to work), `walk_to` likewise,
    and plug them in through the `Option.act` interface. The scripted
-   manager stays, which isolates the worker comparison.
-2. **Speed on foot.** The opening is time-bound. Options: take a
-   passing car to Jimmy's (the manager already handles "wrong vehicle"),
-   or lengthen the episode for this start.
-3. **Learned manager** on mission reward only, choosing waypoints or
+   manager stays, which isolates the worker comparison. Evaluate with
+   `--sticky 0.1` and 40 episodes per start, 2-3 seeds.
+2. **Arrests.** Find pedestrian and police positions in RAM (the car
+   array was found by stride from one known record; the same search
+   should work), or keep routes off pavements with a lane-level map.
+3. **Speed on foot.** Car taking needs slot liveness and car damage
+   first (see "Tried and not shipped").
+4. **Learned manager** on mission reward only, choosing waypoints or
    option+waypoint every K steps; the scripted one is the baseline and
    the demonstration source.
-4. Run 2-3 seeds (noop ranges) per comparison; the single-seed warning
-   from runs 3-5 applies to any learned replacement.

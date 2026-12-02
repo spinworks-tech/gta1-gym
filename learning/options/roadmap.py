@@ -27,9 +27,18 @@ CELL = 32.0
 WORLD = 16384.0
 
 
+DIRS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+DIR_INDEX = {d: i for i, d in enumerate(DIRS)}
+
+
 def build(replay_dirs, min_count=2):
+  """Returns (counts, edges): visits per cell, and for each cell how often
+  a car moved from it to each of its 8 neighbours in one step. Two cells
+  that were both driven can still have a fence between them; a move that
+  was never made is the only sign of it."""
   n = int(WORLD / CELL)
   grid = np.zeros((n, n), np.int32)
+  edges = np.zeros((n, n, 8), np.int32)
   files = []
   for d in replay_dirs:
     files += sorted(glob.glob(os.path.join(d, '*.npz')))
@@ -37,6 +46,7 @@ def build(replay_dirs, min_count=2):
     try:
       with np.load(f) as z:
         s = z['state']
+        z_first = z['is_first'].astype(bool)
     except Exception as e:   # a chunk being written, or truncated
       print('skip', f, e, file=sys.stderr)
       continue
@@ -47,37 +57,94 @@ def build(replay_dirs, min_count=2):
     ix = np.clip((xy[:, 0] / CELL).astype(int), 0, n - 1)
     iy = np.clip((xy[:, 1] / CELL).astype(int), 0, n - 1)
     np.add.at(grid, (ix, iy), 1)
+    # moves between consecutive in-vehicle steps of the same episode
+    both = car[1:] & car[:-1] & ~z_first[1:]
+    a = (s[:-1, 4:6] * WORLD / CELL).astype(int)[both]
+    b = (s[1:, 4:6] * WORLD / CELL).astype(int)[both]
+    d = b - a
+    span = np.abs(d).max(axis=1)
+    for a1, b1 in ((a[span == 1], b[span == 1]),            # neighbours
+                   (a[span == 2], (a[span == 2] + b[span == 2]) // 2),
+                   ((a[span == 2] + b[span == 2]) // 2, b[span == 2])):
+      dd = b1 - a1
+      ok = (np.abs(dd).max(axis=1) == 1) & (a1 >= 0).all(1) & (a1 < n).all(1)
+      di = np.array([DIR_INDEX[tuple(v)] for v in dd[ok]], int)
+      np.add.at(edges, (a1[ok, 0], a1[ok, 1], di), 1)
     if i % 200 == 0:
       print(f'{i}/{len(files)} chunks, {int((grid >= min_count).sum())} cells',
             file=sys.stderr)
-  return grid
+  return grid, edges
 
 
 class Roadmap:
+  # A* cost per cell by visit count: >= 8, 2-7, 1, 0 (added by closing)
+  WEIGHTS = tuple(float(v) for v in os.environ.get(
+      'ROADMAP_WEIGHTS', '1,8,16,200').split(','))
 
-  def __init__(self, counts, min_count=1, close=True):
+  # A move between two free cells that no car was seen to make costs this
+  # many times more (the park at (7100, 8700) and the block between the
+  # roads at y 7360 and y 7520 are both driven cells with a wall between).
+  EDGE_COST = float(os.environ.get('ROADMAP_EDGE', '1.5'))
+  UNSEEN_MOVE = float(os.environ.get('ROADMAP_UNSEEN', '25'))
+
+  def __init__(self, counts, edges=None, min_count=1, close=True):
     """Free cells: visited at least min_count times, then a 3x3
     morphological closing to fill one-cell gaps in thinly driven roads
     (without it the map from runs 3-5 is 33 components; closed it is 4,
     and everything on job 1's route is in the largest)."""
     self.counts = counts
+    self.edges = edges
     free = (counts >= min_count).astype(np.uint8)
     if close:
       import cv2
       free = cv2.morphologyEx(free, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     self.free = free > 0
+    # Distance (in cells) from each cell to the nearest one driven less
+    # than twice: 1 at the edge of the driven area, more in the middle of
+    # a wide road. The planner pays extra for edge cells, which keeps
+    # routes off pavements (pedestrians, police on foot) and out of gaps
+    # a car only just fits through (the park path at (7068, 8692)).
+    import cv2
+    self.clear = cv2.distanceTransform(
+        (counts >= 2).astype(np.uint8), cv2.DIST_L2, 3)
 
   @classmethod
   def load(cls, path=DEFAULT_PATH, **kw):
     with np.load(path) as z:
-      return cls(z['counts'], **kw)
+      return cls(z['counts'], z['edges'] if 'edges' in z.files else None, **kw)
 
   def save(self, path=DEFAULT_PATH):
-    np.savez_compressed(path, counts=self.counts)
+    np.savez_compressed(path, counts=self.counts, edges=self.edges)
+
+  def seen(self, a, b):
+    """Was a car seen to move between neighbouring cells a and b?"""
+    if self.edges is None:
+      return True
+    d = (b[0] - a[0], b[1] - a[1])
+    return bool(self.edges[a[0], a[1], DIR_INDEX[d]]
+                or self.edges[b[0], b[1], DIR_INDEX[(-d[0], -d[1])]])
 
   def cell(self, x, y):
     n = self.free.shape[0]
     return (min(max(int(x / CELL), 0), n - 1), min(max(int(y / CELL), 0), n - 1))
+
+  def clear_line(self, a, b, margin=20.0):
+    """True when the straight line a -> b, and the two lines `margin`
+    units either side of it (a car is about 30 wide), cross only cells
+    that were driven. Used before skipping a waypoint: the line to the
+    one after it may cut the corner of a block."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < 1.0:
+      return True
+    nx, ny = -dy / length * margin, dx / length * margin
+    steps = int(length / 12.0) + 1
+    for k in range(steps + 1):
+      px, py = a[0] + dx * k / steps, a[1] + dy * k / steps
+      for s in (-1.0, 0.0, 1.0):
+        if not self.counts[self.cell(px + s * nx, py + s * ny)]:
+          return False
+    return True
 
   def nearest_free(self, x, y, radius=8):
     """Nearest free cell to a world point, searching a square of cells."""
@@ -126,7 +193,11 @@ class Roadmap:
           # rows y 7424-7456 between the roads at y 7360 and 7520 are
           # such a wall, where run 3 and the first scripted drives stalled).
           cnt = self.counts[nb]
-          w = 1.0 if cnt >= 8 else 2.0 if cnt >= 2 else 4.0 if cnt else 200.0
+          w = (self.WEIGHTS[0] if cnt >= 8 else self.WEIGHTS[1] if cnt >= 2
+               else self.WEIGHTS[2] if cnt else self.WEIGHTS[3])
+          w *= 1.0 + self.EDGE_COST * max(0.0, 3.0 - float(self.clear[nb]))
+          if not self.seen(c, nb):
+            w *= self.UNSEEN_MOVE
           nc = cost[c] + math.hypot(dx, dy) * w
           if nc < cost.get(nb, 1e18):
             cost[nb], came[nb] = nc, c
@@ -161,8 +232,8 @@ def main():
   p.add_argument('--map', default=DEFAULT_PATH)
   args = ap.parse_args()
   if args.cmd == 'build':
-    grid = build(args.replay)
-    Roadmap(grid).save(args.out)
+    grid, edges = build(args.replay)
+    Roadmap(grid, edges).save(args.out)
     print(f'{int((grid >= 1).sum())} visited cells -> {args.out}')
   else:
     rm = Roadmap.load(args.map)

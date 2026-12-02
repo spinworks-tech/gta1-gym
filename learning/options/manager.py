@@ -27,12 +27,21 @@ BOOTHS = [(7855 - 12.0, 8722 + 12.0), (7919 - 12.0, 8722 + 12.0),
 # car up on the door's centre line (a run-4 delivery crossed (7393, 6724)
 # -> (7368, 6688); cars arriving at y 6665 or y 6760 wedge on the frame),
 # then the door. Keyed by the arrow target.
-APPROACH = {(7328.0, 6688.0): ((7620.0, 6712.0), (7470.0, 6700.0), (7328.0, 6692.0))}
+# The road comes up from the south along x ~7600 at 20 units per step: the
+# first point slows the car before the turn, the second squares it up
+# (the door stays shut for a car 36 degrees off west), the third is inside.
+APPROACH = {(7328.0, 6688.0): ((7600.0, 6840.0), (7500.0, 6702.0), (7328.0, 6692.0))}
+STRICT_RADIUS = 36.0         # approach points are driven to, not passed
+TAKE_MIN = 500.0             # on foot further than this from the goal: take a car
+TAKE_RANGE = 300.0           # ... if one is standing this close
+TAKE_STILL = 15              # steps a car must have stood still to count
+TAKEN_STOP = 90.0            # leave a taken car this far short of the goal
 PAY = 15000
 ARREST_JUMP = 1500.0
 GOAL_MATCH = 128.0           # a target that moves further is a new goal
 WAYPOINT_RADIUS = 80.0
 LOOKAHEAD = 140.0
+REACHED = 56.0               # a waypoint this close is behind us
 WALK_LOOKAHEAD = 48.0
 LEG_BUDGET = 300
 WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entry
@@ -40,14 +49,16 @@ WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entr
 
 class ScriptedManager:
 
-  def __init__(self, roadmap=None):
+  def __init__(self, roadmap=None, ram=None, take_cars=True):
     self.roadmap = roadmap or Roadmap.load()
+    self.ram = ram           # env.ram, for the car records; None = no cars
+    self.take_cars = take_cars
     self.option = None
     self.plan = []
     self.log = []            # (option name, goal, status, steps)
 
   def reset(self, info):
-    st = read(info)
+    st = read(info, self.ram)
     self.option, self.plan = None, []
     self.log = []
     self.prev = st
@@ -57,6 +68,46 @@ class ScriptedManager:
     self.reached = False     # final goal reached in a vehicle, no pay
     self.waited = False
     self.exited = False
+    self.still = {}          # car slot -> (x, y, steps it has not moved)
+    self.banned = set()      # slots that could not be entered
+    self.taking = None       # slot enter_car is going for
+    self.taken = False       # in a car that is not the job's
+    self.cars_taken = 0
+
+  def _watch_cars(self, st):
+    for k, x, y, _ in st['cars']:
+      px, py, n = self.still.get(k, (x, y, -1))
+      if n < 0:
+        n = TAKE_STILL - 4     # first sight: a few steps settle it
+      self.still[k] = (x, y, n + 1 if abs(x - px) + abs(y - py) < 1.0 else 0)
+
+  def _pick_car(self, st, goal):
+    """Nearest car that is standing still within reach, or None."""
+    best = None
+    for k, x, y, _ in st['cars']:
+      d = dist(st, (x, y))
+      if (k in self.banned or d > TAKE_RANGE or d < 4.0
+          or self.still.get(k, (0, 0, 0))[2] < TAKE_STILL
+          or math.hypot(x - goal[0], y - goal[1]) < 64.0):
+        continue
+      if best is None or d < best[0]:
+        best = (d, k, (x, y))
+    return best
+
+  def _wrong_car(self, st, goal):
+    """In a vehicle while the arrow points at a different car: this one
+    is only transport. Driving it up to the target would ram the job's
+    car (one pushed Jimmy's 570 units down the road, arrow and all)."""
+    own = target = None
+    for k, x, y, _ in st['cars']:
+      if abs(x - st['x']) + abs(y - st['y']) < 16.0:
+        own = k
+      if abs(x - goal[0]) + abs(y - goal[1]) < 48.0 and (
+          target is None or k != own):
+        target = k
+    if not st['cars']:
+      return self.taken          # no car records: trust the flag
+    return target is not None and target != own
 
   def final_goal(self):
     approach = APPROACH.get(tuple(self.final))
@@ -64,10 +115,12 @@ class ScriptedManager:
 
   @staticmethod
   def goal_of(st):
-    """The arrow target, or the nearest booth zone while it cycles."""
+    """The arrow target, or job 1's booth while it cycles over the row.
+    Each booth is a different job (the third one's first target is at
+    (864, 14112)); this manager is judged on job 1, the west booth."""
     t = st['target']
     if math.hypot(t[0] - ROW_MID[0], t[1] - ROW_MID[1]) < ROW_RADIUS:
-      return min(BOOTHS, key=lambda b: math.hypot(b[0] - st['x'], b[1] - st['y']))
+      return BOOTHS[0]
     return t
 
   def outcome(self, st, dead):
@@ -89,6 +142,9 @@ class ScriptedManager:
       self.plan, self.reached, self.waited = [], False, False
       self.exited = False
     self.final = goal
+    if st['mode'] == IN_CAR and self.reached and self.taken and not self.exited:
+      self.exited = True       # a taken car: its job was the trip
+      return ExitCar()
     if st['mode'] == IN_CAR and self.reached:
       # At the target in a vehicle and the arrow has not moved on: it
       # wants us on foot (e.g. the target is another car). Wait first: the
@@ -105,9 +161,20 @@ class ScriptedManager:
       return DriveTo(self.final_goal(), radius=8.0, budget=LEG_BUDGET,
                      slow_radius=200.0, patient=200.0)
     if st['mode'] == ON_FOOT:
-      if not st['no_job'] and dist(st, goal) <= 48.0:
+      self.taken = False
+      self.taking = None
+      at_phones = math.hypot(goal[0] - ROW_MID[0], goal[1] - ROW_MID[1]) < ROW_RADIUS
+      if not st['no_job'] and not at_phones and dist(st, goal) <= 48.0:
         self.plan = []
         return EnterCar(goal)
+      if self.take_cars and dist(st, goal) > TAKE_MIN:
+        # Walking is ~2 units per step: a long leg on foot costs most of
+        # the episode. Take a car that is standing nearby instead.
+        car = self._pick_car(st, goal)
+        if car:
+          d, self.taking, xy = car
+          self.plan = []
+          return EnterCar(xy, budget=int(d / 1.5) + 120)
       # Walk along the roads too: buildings block straight lines.
       if not self.plan or self.plan[-1] != goal:
         self.plan = (self.roadmap.plan((st['x'], st['y']), goal) or []) + [goal]
@@ -117,6 +184,7 @@ class ScriptedManager:
       return WalkTo(self.plan[0], radius=(10.0 if st['no_job'] else 40.0)
                     if last else 24.0, budget=400 if not last else 1500)
     # In a vehicle: plan road waypoints to the target once, then follow.
+    self.taken = self._wrong_car(st, goal) or (self.taken and bool(st['no_job']))
     approach = APPROACH.get(tuple(goal))
     final = approach[-1] if approach else goal
     if not self.plan or self.plan[-1] != final:
@@ -124,13 +192,28 @@ class ScriptedManager:
       wps = self.roadmap.plan((st['x'], st['y']), via) or [via]
       self.plan = wps + list(approach[1:] if approach else [])
     # Skip waypoints already near or behind us: aim at the first one
-    # beyond LOOKAHEAD (the last one is always kept).
-    while len(self.plan) > 1 and dist(st, self.plan[0]) < LOOKAHEAD:
+    # beyond LOOKAHEAD (the last one is always kept). Approach points are
+    # not skipped: each is driven to, slowly.
+    strict = len(approach) if approach else 1
+    pos = (st['x'], st['y'])
+    while len(self.plan) > strict and (
+        dist(st, self.plan[0]) < REACHED or (
+            dist(st, self.plan[0]) < LOOKAHEAD
+            and self.roadmap.clear_line(pos, self.plan[1]))):
+      self.plan.pop(0)
+    while 1 < len(self.plan) <= strict and dist(st, self.plan[0]) < STRICT_RADIUS:
       self.plan.pop(0)
     last = len(self.plan) == 1
-    if last and dist(st, self.plan[0]) <= 48.0:
+    stop = TAKEN_STOP if self.taken else 48.0
+    if last and dist(st, self.plan[0]) <= stop:
       self.reached = True
       return self._choose(st)
+    if self.taken and last:
+      return DriveTo(self.plan[0], radius=stop, budget=2 * LEG_BUDGET,
+                     slow_radius=260.0)
+    if not last and len(self.plan) <= strict:
+      return DriveTo(self.plan[0], radius=STRICT_RADIUS, budget=LEG_BUDGET,
+                     slow_radius=220.0, cruise=6.0, passable=False)
     # Only the final leg slows down: waypoint legs are ~100 units, shorter
     # than the slow radius, and a car held at crawling speed cannot steer.
     return DriveTo(self.plan[0], radius=48.0 if last else WAYPOINT_RADIUS,
@@ -138,8 +221,17 @@ class ScriptedManager:
                    slow_radius=200.0 if last else 0.0,
                    patient=160.0 if last else 0.0)
 
+  def executed(self, a):
+    """Tell the running option which action the env really ran (sticky
+    actions can repeat the previous one), so the release between reverse
+    and forward is judged on what the game saw."""
+    if self.option is not None:
+      self.option.last = a
+    return a
+
   def act(self, info):
-    st = read(info)
+    st = read(info, self.ram)
+    self._watch_cars(st)
     if self.option is not None:
       a, status = self.option.step(st)
       goal = self.goal_of(st)
@@ -150,6 +242,18 @@ class ScriptedManager:
         self.prev = st
         return a
       self.log.append((self.option.name, self.option.goal, status, self.option.t))
+      if self.option.name == 'enter_car' and self.taking is not None:
+        if status == 'success':
+          self.taken = True
+          self.cars_taken += 1
+        elif status == 'fail':
+          self.banned.add(self.taking)
+        self.taking = None
+      if (status == 'success' and len(self.plan) > 1
+          and self.option.goal == self.plan[0]):
+        self.plan.pop(0)         # reached (or passed): never aim at it again
+      if self.option.name == 'exit_car' and status == 'fail':
+        self.exited = False      # still inside: try again
       if status == 'fail':
         self.legs_failed += 1
         if self.option.name in ('drive_to', 'walk_to'):

@@ -34,10 +34,13 @@ def run_episode(env, mgr, length, trace=None):
   end = 'timeout'
   job0 = not info.get('no_job', 1)
   min_goal = float('inf')
+  wanted = 0
   while True:
     a = mgr.act(info)
     obs, _, dead, trunc, info = env.step(a)
+    a = mgr.executed(env._last_action)   # sticky actions may repeat the last
     n += 1
+    wanted = max(wanted, int(info.get('wanted', 0)))
     ee += a == ENTER_EXIT
     car += info.get('ctrl_mode', 2) == 0
     if not job0 and accepted_at is None and not info.get('no_job', 1):
@@ -52,7 +55,7 @@ def run_episode(env, mgr, length, trace=None):
           opt=opt and opt.name,
           goal=opt and opt.goal and tuple(round(v) for v in opt.goal),
           h=round(st['heading']), rel=round(rel_angle(st, opt.goal), 2) if opt and opt.goal else None,
-          score=st['score'], plan=len(mgr.plan))) + '\n')
+          score=st['score'], plan=len(mgr.plan), w=st['wanted'])) + '\n')
     out = mgr.outcome(read_state(info), dead)
     if out:
       end = out
@@ -67,7 +70,9 @@ def run_episode(env, mgr, length, trace=None):
       game_score=int(info.get('score', 0)) - score0, job_at_start=job0,
       accepted_at=accepted_at, max_stage=int(info.get('mission_stage', 0)),
       min_goal_dist=round(min_goal, 1), enter_exit_frac=round(ee / max(n, 1), 4),
-      in_vehicle_frac=round(car / max(n, 1), 4), end=end, legs=legs)
+      in_vehicle_frac=round(car / max(n, 1), 4), end=end, legs=legs,
+      max_wanted=wanted, cars_taken=mgr.cars_taken, end_pos=(round(mgr.prev['x']), round(mgr.prev['y'])),
+      end_mode=mgr.prev['mode'])
 
 
 def read_state(info):
@@ -75,17 +80,17 @@ def read_state(info):
 
 
 def _worker(job):
-  start, seed, episodes, out, length, trace = job
+  start, seed, episodes, out, length, trace, sticky, cars = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
   env = GTA1Env(GTA1Config(
-      frameskip=4, episode_steps=length, noop_max=30, grayscale=True,
+      frameskip=4, episode_steps=length, noop_max=30, sticky_prob=sticky, grayscale=True,
       obs_width=64, obs_height=64, frame_stack=1, cash_scale=0, score_scale=0,
       death_penalty=0, distance_scale=0, novelty_scale=0, respawn_distance=0,
       reward_clip=1e9), seed=seed)
   env.set_boot_states([start])
-  mgr = ScriptedManager()
+  mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -104,13 +109,20 @@ def main():
   ap.add_argument('--seed', type=int, default=1000)
   ap.add_argument('--length', type=int, default=4500)
   ap.add_argument('--trace', action='store_true')
+  ap.add_argument('--sticky', type=float, default=0.1,
+                  help='sticky-action probability: the emulator and the '
+                  'manager are deterministic, so this is the diversity')
+  ap.add_argument('--cars', type=int, default=1,
+                  help='0: no car records; 1: read them (heading, which '
+                  'car is the job\'s); 2: also take a standing car for '
+                  'long legs on foot (worse from the opening: 16/40)')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
   per = [args.episodes // args.procs + (i < args.episodes % args.procs)
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
-           args.length, args.trace) for i, k in enumerate(per) if k]
+           args.length, args.trace, args.sticky, args.cars) for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])
   else:

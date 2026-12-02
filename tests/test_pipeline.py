@@ -462,6 +462,61 @@ def test_options():
     check("island unreachable",
           rm.plan((5.5 * CELL, 5.5 * CELL), (35.5 * CELL, 35.5 * CELL)) is None)
 
+    # A straight line may only replace a waypoint when it stays on driven
+    # cells: along the road yes, across the corner of the block no.
+    check("clear_line along the road",
+          rm.clear_line((6.5 * CELL, 5.5 * CELL), (20.5 * CELL, 5.5 * CELL), margin=0))
+    check("clear_line refuses a corner cut",
+          not rm.clear_line((20.5 * CELL, 5.5 * CELL), (29.5 * CELL, 14.5 * CELL)))
+
+    # Two parallel driven roads with a wall between: cells touch, but no
+    # car ever moved across, so the plan must go round by the link.
+    from roadmap import DIR_INDEX
+    counts = np.zeros((n, n), np.int32)
+    counts[5:30, 10] = 50
+    counts[5:30, 11] = 50
+    edges = np.zeros((n, n, 8), np.int32)
+    for i in range(5, 29):
+        edges[i, 10, DIR_INDEX[(1, 0)]] = 9
+        edges[i, 11, DIR_INDEX[(1, 0)]] = 9
+    edges[14, 10, DIR_INDEX[(0, 1)]] = 9      # the only crossing, at x = 14
+    rm2 = Roadmap(counts, edges, close=False)
+    wps = rm2.plan((6.5 * CELL, 10.5 * CELL), (8.5 * CELL, 11.5 * CELL), step=CELL)
+    check("plan uses the seen crossing, not the wall",
+          wps is not None and max(w[0] for w in wps) > 14 * CELL)
+
+    # Car records: slot k at CAR_BASE + k * CAR_STRIDE, 16.16 x/y, heading.
+    from options import (CAR_BASE, CAR_STRIDE, ENTER_EXIT, ExitCar, Wait,
+                         read_cars)
+    ram = np.zeros(2 * 1024 * 1024, np.uint8)
+    o = CAR_BASE + 3 * CAR_STRIDE
+    ram[o:o + 4] = np.frombuffer(int(10720 * 65536).to_bytes(4, "little"), np.uint8)
+    ram[o + 4:o + 8] = np.frombuffer(int(6240 * 65536).to_bytes(4, "little"), np.uint8)
+    ram[o + 0x84:o + 0x86] = (0, 3)           # heading 768
+    check("read_cars", read_cars(ram) == [(3, 10720.0, 6240.0, 768)])
+
+    # A car in the lane ahead: the driver steers off it and, close up at
+    # speed, lifts off. No car, or a wanted level, and it drives on.
+    drv = DriveTo((2000.0, 1000.0), radius=50.0, budget=100, avoid=True)
+    drv.start(st)
+    drv.hist = [(1000.0 - 12 * k, 1000.0) for k in range(9, -1, -1)]
+    drv.t = 20
+    busy = dict(st, cars=[(5, 1050.0, 1004.0, 256)], wanted=0)
+    check("lifts off behind a car", gear(drv._act(busy)) == 0)
+    check("drives on when clear", gear(drv._act(dict(st, cars=[], wanted=0))) == 1)
+    check("drives on when wanted", gear(drv._act(dict(busy, wanted=1))) == 1)
+
+    # Stopping is throttle against the motion (the brake button reverses
+    # a stopped car), and neither wait nor exit_car may use anything else.
+    w = Wait(budget=50)
+    w.start(st)
+    w.hist = [(1000.0, 1000.0), (1010.0, 1000.0)]      # rolling east = forward
+    check("stop() opposes forward motion", w.stop(st) == BACK)
+    w.hist = [(1010.0, 1000.0), (1000.0, 1000.0)]
+    check("stop() opposes rolling back", w.stop(st) == FWD)
+    check("exit_car has enter_exit, no brake",
+          ENTER_EXIT in ExitCar.allowed and 9 not in ExitCar.allowed)
+
 
 if __name__ == "__main__":
     if not os.path.exists(MOCK):
