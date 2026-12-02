@@ -61,7 +61,7 @@ class Panel:
   def __init__(self, w, h, title, start_name):
     self.w, self.h = w, h
     self.title, self.start = title, start_name
-    self.big = ImageFont.truetype(BOLD, 24)
+    self.big = ImageFont.truetype(BOLD, 21)
     self.mid = ImageFont.truetype(BOLD, 18)
     self.small = ImageFont.truetype(FONT, 15)
     self.tiny = ImageFont.truetype(FONT, 13)
