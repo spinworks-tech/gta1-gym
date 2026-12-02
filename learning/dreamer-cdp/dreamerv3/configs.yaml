@@ -45,6 +45,9 @@ defaults:
       # End the episode (success, no penalty) when one step pays >= this:
       # job 1's delivery pays 20000, getting into the car 5000. 0 = off.
       end_on_pay: 15000
+      # Sticky-action probability (repeat the previous action). 0 in every
+      # training run so far; evaluate with 0.1 to match learning/options.
+      sticky: 0.0
       # Start states (gitignored, made from your own disc), path:weight.
       # 40% start at the game's opening, the rest at later legs of job 1
       # so those legs get practice before the first is solved. The three

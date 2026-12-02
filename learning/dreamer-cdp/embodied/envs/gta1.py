@@ -196,6 +196,7 @@ class GTA1(embodied.Env):
 
     act = int(action['action'])
     obs, _, dead, truncated, info = self._env.step(act)
+    act = self._env._last_action   # what ran: sticky actions repeat the last
     prev, cur = self._prev, self._parse(info)
 
     shaping = self._shape_scale * self._progress(cur)

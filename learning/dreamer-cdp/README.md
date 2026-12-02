@@ -323,6 +323,12 @@ run-to-run variance cannot be separated from the changes. Pressing
 `enter_exit` is a recurring attractor here: PPO run 2, Dreamer runs 2, 4
 and 5.
 
+Re-measured 2026-12-02 under the options protocol (sticky actions 0.1,
+40 episodes per start, `runs/options/baselines_sticky/`): route far
+13/40, opening, accepted and in Jimmy's car 0/40 each; random 1/40 from
+route far and 0 elsewhere. Sticky actions changed nothing material. The
+comparison with the scripted manager is in `learning/options/README.md`.
+
 Run 5 is the baseline for the options work in `TODO.md`: inside a
 `drive_to` option `enter_exit` can simply be masked out, which removes
 the attractor from the drive instead of trying to shape it away.

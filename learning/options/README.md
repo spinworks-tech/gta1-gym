@@ -65,23 +65,47 @@ stateDiagram-v2
 
 ## Result v2 (2026-12-02, 40 episodes per start, `runs/options/v2/`)
 
-Delivered = drove Jimmy's car into Dulli's garage for the +$20,000.
-Both columns use sticky actions (`--sticky 0.1`), so the 40 episodes are
-distinct; "v1" is the 2026-12-01 manager re-run that way
-(`runs/options/v1_sticky/`). Intervals are Wilson 95%.
+Delivered = drove Jimmy's car into Dulli's garage for the +$20,000
+(the episode ends on pay with a job held; see `summarize.py`). Every arm
+uses the same protocol: sticky actions 0.1 and 40 episodes per start,
+the first 10 of each of 4 env processes. "v1" is the 2026-12-01 manager
+re-run that way (`runs/options/v1_sticky/`); random and Dreamer run 5
+were re-measured the same way on 2026-12-02
+(`runs/options/baselines_sticky/`, issue #10). Intervals are Wilson 95%.
 
-| start | v1 | v2 | v2 95% | v2 median steps to pay | Fisher p |
-|---|---|---|---|---|---|
-| route far (846 units) | 39/40 | **40/40** | 91-100% | 306 | 1.00 |
-| in Jimmy's car | 31/40 | **35/40** | 74-95% | 925 | 0.38 |
-| job 1 accepted | 34/40 | **35/40** | 74-95% | 2,455 | 1.00 |
-| game opening | 22/40 | **31/40** | 62-88% | 3,811 | 0.06 |
-| all four | 126/160 | **141/160** | | | 0.035 |
+| start | random | Dreamer run 5 | v1 | v2 | v2 95% | v2 median steps to pay | Fisher p v1/v2 |
+|---|---|---|---|---|---|---|---|
+| route far (846 units) | 1/40 | 13/40 | 39/40 | **40/40** | 91-100% | 306 | 1.00 |
+| in Jimmy's car | 0/40 | 0/40 | 31/40 | **35/40** | 74-95% | 925 | 0.38 |
+| job 1 accepted | 0/40 | 0/40 | 34/40 | **35/40** | 74-95% | 2,455 | 1.00 |
+| game opening | 0/40 | 0/40 | 22/40 | **31/40** | 62-88% | 3,811 | 0.06 |
+| all four | 1/160 | 13/160 | 126/160 | **141/160** | | | 0.035 |
+| `enter_exit` share | 7.2% | 6.3-6.7% | 0.0-0.5% | 0.0-0.5% | | | |
 
-![delivery rate, v1 and v2](fig3_delivery_rate_v2.png)
+![delivery rate, all arms](fig3_delivery_rate_v2.png)
 
-`enter_exit` is 0.0-0.5% of actions. Read the table honestly: only the
-opening moved by more than noise, and pooled the gain is modest. The
+Redraw with `delivery_chart.py`. v2 against Dreamer run 5 is p < 1e-10
+from every start (Fisher).
+
+**The baselines barely moved under sticky actions**, unlike v1. Dreamer
+run 5 from route far: 13/40, was 15/70 without (p = 0.26). From the
+opening it still answers a phone (38/40) and gets the +$5,000 for
+entering Jimmy's car (33/40, median score 5,270), then leaves it
+(in-vehicle time 12%). Random delivered once from route far, at step
+3,693. Neither column was pinned low by repeated episodes: all 40
+episodes of every arm differ.
+
+**A random walk from the opening ended "paid" once without a job.** On
+foot near (6990, 7894) with no phone answered, the score doubled in a
+chain: +1,000, +2,000, +4,000, +8,000, +16,000 within 200 steps, and the
+last step tripped the $15,000 pay rule. It is not counted as a delivery
+(`summarize.delivered` requires a job held). `end_on_pay` in the Dreamer
+adapter and the manager's pay test have the same false positive. The
+bonus chain itself is unexplained.
+
+`enter_exit` is 0.0-0.5% of actions for the scripted manager. Read the
+v1/v2 comparison honestly: only the opening moved by more than noise,
+and pooled the gain is modest. The
 bigger finding is about v1's numbers. The 6/20 and 11/20 reported on
 2026-12-01 were dragged down by byte-identical repeats (deterministic
 emulator and manager, 31 possible `noop` counts); with sticky actions the
@@ -150,9 +174,10 @@ Where v2 still fails (19 of 160):
 
 ## v1 result (2026-12-01, 20 episodes per start, `runs/options/scripted_v1/`)
 
-Delivered = drove Jimmy's car into Dulli's garage for the +$20,000 (the
-episode ends there, as in Dreamer run 5). Random and run 5 numbers are
-from `learning/dreamer-cdp/README.md`.
+Superseded by the table above: these were measured without sticky
+actions, with repeated episodes. Delivered = drove Jimmy's car into
+Dulli's garage for the +$20,000 (the episode ends there, as in Dreamer
+run 5). Random and run 5 numbers are from `learning/dreamer-cdp/README.md`.
 
 | start | random | Dreamer run 5 | scripted options | median steps to pay |
 |---|---|---|---|---|
@@ -197,6 +222,7 @@ learning/options/
   manager.py       ScriptedManager: picks the option from RAM each step
   run_scripted.py  evaluation harness; writes eval_gta1.py-compatible stats
   summarize.py     delivery rate with Wilson interval, failures by place
+  delivery_chart.py  the delivery-rate chart, all arms
   snapshot.py      screenshots at chosen steps (what a trace cannot show)
   record.py, metrics_video.py   videos, the second with a live panel
 ```

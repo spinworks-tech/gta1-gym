@@ -2,7 +2,7 @@
 
   random   uniform-random baseline through the same adapter, one start state
            .venv/bin/python eval_gta1.py random --start config/boot.state \
-               --episodes 40 --out runs/.../eval/random_boot
+               --episodes 40 --sticky 0.1 --out runs/.../eval/random_boot
   analyze  compare arms (each a dir searched for */stats.jsonl), grouped by
            start state: medians and quartiles, never means (score is heavy-
            tailed), and a two-sided Mann-Whitney U test against the first arm
@@ -12,7 +12,7 @@ Trained policies are evaluated with Dreamer's own eval_only script, which
 writes the same stats.jsonl:
   .venv/bin/python dreamerv3/main.py --configs gta1 --script eval_only \
       --run.from_checkpoint RUN/ckpt --logdir OUT --env.gta1.starts START:1 \
-      --run.steps 180000
+      --run.steps 190000 --env.gta1.sticky 0.1
 """
 
 import argparse
@@ -32,9 +32,10 @@ sys.path.insert(0, str(HERE))
 def _worker(job):
   import numpy as np
   from embodied.envs.gta1 import GTA1
-  start, seed, episodes, out, length, end_on_pay = job
+  start, seed, episodes, out, length, end_on_pay, sticky = job
   env = GTA1('state', seed=seed, length=length, starts=[f'{start}:1'],
-             logdir=os.path.join(out, f'env{seed}'), end_on_pay=end_on_pay)
+             logdir=os.path.join(out, f'env{seed}'), end_on_pay=end_on_pay,
+             sticky=sticky)
   rng = np.random.default_rng(seed)
   n = env.act_space['action'].high
   for _ in range(episodes):
@@ -49,7 +50,7 @@ def random_baseline(args):
   per = [args.episodes // args.procs + (i < args.episodes % args.procs)
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.abspath(args.out),
-           args.length, args.end_on_pay) for i, k in enumerate(per) if k]
+           args.length, args.end_on_pay, args.sticky) for i, k in enumerate(per) if k]
   with mp.get_context('spawn').Pool(len(jobs)) as pool:
     pool.map(_worker, jobs)
 
@@ -137,6 +138,8 @@ def main():
   r.add_argument('--length', type=int, default=4500)
   r.add_argument('--end-on-pay', type=int, default=15000,
                  help='match env.gta1.end_on_pay; 0 = off (runs 1-4)')
+  r.add_argument('--sticky', type=float, default=0.0,
+                 help='sticky-action probability; 0.1 matches learning/options')
   r.add_argument('--out', required=True)
   a = sub.add_parser('analyze')
   a.add_argument('arms', nargs='+',
