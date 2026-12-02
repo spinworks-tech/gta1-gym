@@ -166,6 +166,30 @@ its *decrease* rewards heading wherever the game currently wants you.
 Watch out for the usual exploits, e.g. a target that jumps (stage changes)
 should not pay the jump.
 
+### Driving and walking mechanics (measured 2026-12-01)
+
+- **A forward press straight after a reverse press is ignored** for as
+  long as it is held: reverse 15 steps, hold forward 30, speed stays 0.
+  One step with neither held (or brake) re-arms it. Any controller or
+  action set that goes back -> forward must release in between
+  (`learning/options/options.py` inserts a coast step).
+- `heading`: `turn_left` raises it, `turn_right` lowers it; a car only
+  turns while moving (10-25 units per step at speed, 5-10 reversing);
+  on foot 48-96 per step. Walking is ~2 units per step, so the opening's
+  phone is 600-850 steps away and Jimmy's car ~1,300 more.
+- Brake (r2) stops no faster than coasting.
+- Jimmy's car has another car parked against its tail; reversing out
+  shoves it along. A forward-first three-point turn gets out.
+- The arrow leaves Jimmy's car ~25 steps after entering it; until then
+  `target_x/y` is the car itself.
+- The garage door opens ~80 steps after a car stops at it (x ~7393,
+  y 6690-6730); arriving at y 6665 or 6760 wedges on the frame.
+- Walking into a stopped car (it honks and waits) pins the player.
+- Rows y 7424-7456 between the east-west roads at y 7360 and y 7520 are
+  a wall (x 7392-7744): the stall point of Dreamer run 3's best episode
+  (862 units) and of the first scripted drives. The way round is east
+  via x ~8000.
+
 ### Still unknown
 
 A job-completion counter (`0x8002C44D` was ruled out, see above). A
@@ -263,6 +287,10 @@ tools/        drive.py, ram_scan.py, bench.py, eval_policy.py,
               record_policy.py, find_phones.py, play.py, replay.py
 learning/     one folder per run that was actually executed, with its
               config, result and failure modes
+learning/options/  options with RAM termination + scripted manager
+              (options.py, roadmap.py, manager.py, run_scripted.py)
+config/roadmap.npz  32-unit grid of in-vehicle positions from the Dreamer
+              replay buffers; A* waypoints for the manager
 docs/         ram-writes.md
 tests/        test_pipeline.py — run with .venv/bin/python (no pytest)
 ```
@@ -287,11 +315,22 @@ delivered, and `enter_exit` came back (5-11% of actions). Run 5
 (`end_on_pay`: the episode ends at job pay) did not fix it: `enter_exit`
 ~6%, far start 15/70. Details per run in `learning/dreamer-cdp/README.md`.
 
-**Next: options** (GitHub discussion #3; plan also in TODO.md):
-goal-conditioned `walk_to` / `enter_car` / `drive_to` workers with
-RAM-given termination and `enter_exit` masked inside `drive_to`, under a
-scripted manager that follows the arrow, then a learned one trained on
-mission reward only. Run 5 is the baseline. Use 2-3 seeds per comparison:
+**Options, scripted manager v1 (2026-12-01, `learning/options/`):**
+first end-to-end deliveries with no training. `walk_to` / `enter_car` /
+`drive_to` / `exit_car` with RAM termination, `enter_exit` masked inside
+`drive_to`, scripted workers, a scripted manager that follows the arrow
+over A* road waypoints. Delivered 20/20 from route far, 17/20 from
+Jimmy's car, 11/20 from job accepted, 6/20 from the opening (random and
+run 5: 0 from all but route far); `enter_exit` 0.0-0.4% of actions.
+Opening failures are time (median delivery at step 3,787 of 4,500, on
+foot ~2 units/step); accepted failures are arrests/deaths while driving.
+Episodes are near-deterministic (diversity only from `noop_max`), so 20
+episodes are fewer than they look.
+
+**Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
+the same masks and terminations (short-leg `drive_to` on road-map goals),
+then a learned manager on mission reward only; the scripted manager is
+the baseline and the demonstration source. Use 2-3 seeds per comparison:
 single-seed runs 3-5 could not separate changes from variance.
 
 **Do not tune the PPO reward function (`gta1env/ram.py`) further.** The

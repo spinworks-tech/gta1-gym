@@ -405,6 +405,64 @@ def test_teleport_check():
     check("maps without ctrl_x/y fall back to player_x/y", dead)
 
 
+def test_options():
+    """learning/options: option mechanics that need no emulator."""
+    print("\n== options (scripted manager) ==")
+    sys.path.insert(0, os.path.join(ROOT, "learning", "options"))
+    import numpy as np
+    from options import (BACK, BACK_L, COAST, DriveTo, FWD, IN_CAR, WalkTo,
+                         gear, rel_angle)
+    from roadmap import CELL, Roadmap
+
+    st = dict(x=1000.0, y=1000.0, mode=IN_CAR, heading=256.0)
+    # heading 256 = east; a goal straight east has bearing 0 relative.
+    check("rel_angle east", abs(rel_angle(st, (1100.0, 1000.0))) < 1e-6)
+    # Goal north (-y): with turn_left raising the heading toward 512 =
+    # north, the relative angle must be negative (= turn left).
+    check("rel_angle north is left", rel_angle(st, (1000.0, 900.0)) < 0)
+
+    # A forward press right after a reverse press is ignored by the game;
+    # Option.step must put a COAST between them.
+    opt = DriveTo((2000.0, 1000.0), radius=50.0, budget=100)
+    opt.start(st)
+    opt.last = BACK_L
+    opt._act = lambda s: FWD
+    a, status = opt.step(st)
+    check("gear change releases first", a == COAST and status == "running")
+    a, _ = opt.step(st)
+    check("then forward goes through", a == FWD)
+    check("gear()", gear(FWD) == 1 and gear(BACK) == -1 and gear(COAST) == 0)
+
+    # enter_exit is not in drive_to's action set.
+    check("enter_exit masked in drive_to", 12 not in DriveTo.allowed)
+    check("enter_exit masked in walk_to", 12 not in WalkTo.allowed)
+
+    # A waypoint beside the car (within 2 radii, > 1.4 rad off the nose)
+    # counts as passed; a final (patient) goal does not.
+    wp = DriveTo((1000.0, 940.0), radius=50.0, budget=100)
+    wp.start(st); wp.t = 5
+    check("passed waypoint succeeds", wp._status(st) == "success")
+    fin = DriveTo((1000.0, 940.0), radius=50.0, budget=100, patient=100.0)
+    fin.start(st); fin.t = 5
+    check("final goal beside is not success", fin._status(st) == "running")
+
+    # Roadmap A*: an L-shaped road with a closing-filled shortcut cell that
+    # must be avoided (cost 200), plus an unreachable island.
+    n = 40
+    counts = np.zeros((n, n), np.int32)
+    counts[5:30, 5] = 50          # road along x at y = 5 (cells)
+    counts[29, 5:30] = 50         # road along y at x = 29
+    counts[35, 35] = 50           # island
+    rm = Roadmap(counts, close=False)
+    wps = rm.plan((5.5 * CELL, 5.5 * CELL), (29.5 * CELL, 29.5 * CELL))
+    check("plan follows the road", wps is not None and len(wps) > 10
+          and all(abs(w[1] - 5.5 * CELL) < CELL or abs(w[0] - 29.5 * CELL) < CELL
+                  for w in wps[:-1]))
+    check("plan ends at the goal", wps[-1] == (29.5 * CELL, 29.5 * CELL))
+    check("island unreachable",
+          rm.plan((5.5 * CELL, 5.5 * CELL), (35.5 * CELL, 35.5 * CELL)) is None)
+
+
 if __name__ == "__main__":
     if not os.path.exists(MOCK):
         raise SystemExit("build the mock core first: "
@@ -419,6 +477,7 @@ if __name__ == "__main__":
     test_reward_reweighting()
     test_teleport_check()
     test_scanner()
+    test_options()
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:
         print("failed: " + ", ".join(FAIL))

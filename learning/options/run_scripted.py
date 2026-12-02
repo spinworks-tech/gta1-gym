@@ -1,0 +1,122 @@
+"""Run the scripted manager and write per-episode stats.jsonl in the
+format of learning/dreamer-cdp/eval_gta1.py, so `eval_gta1.py analyze`
+compares it with the random baseline and the Dreamer runs.
+
+  .venv/bin/python learning/options/run_scripted.py \
+      --start config/mission_states/job1_in_car.state --episodes 40 \
+      --procs 8 --out runs/options/scripted/job1_in_car
+"""
+
+import argparse
+import json
+import math
+import multiprocessing as mp
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+sys.path.insert(0, REPO)
+
+from options import read, rel_angle  # noqa: E402
+
+ENTER_EXIT = 12
+
+
+def run_episode(env, mgr, length, trace=None):
+  obs, info = env.reset()
+  mgr.reset(info)
+  name = env.boot_state_names[env._boot_index]
+  score0 = int(info.get('score', 0))
+  n = ee = car = 0
+  accepted_at = None
+  end = 'timeout'
+  job0 = not info.get('no_job', 1)
+  min_goal = float('inf')
+  while True:
+    a = mgr.act(info)
+    obs, _, dead, trunc, info = env.step(a)
+    n += 1
+    ee += a == ENTER_EXIT
+    car += info.get('ctrl_mode', 2) == 0
+    if not job0 and accepted_at is None and not info.get('no_job', 1):
+      accepted_at = n
+    st = mgr.prev
+    g = mgr.goal_of(st)
+    min_goal = min(min_goal, math.hypot(g[0] - st['x'], g[1] - st['y']))
+    if trace is not None:
+      opt = mgr.option
+      trace.write(json.dumps(dict(
+          t=n, a=a, pos=(round(st['x']), round(st['y'])), mode=st['mode'],
+          opt=opt and opt.name,
+          goal=opt and opt.goal and tuple(round(v) for v in opt.goal),
+          h=round(st['heading']), rel=round(rel_angle(st, opt.goal), 2) if opt and opt.goal else None,
+          score=st['score'], plan=len(mgr.plan))) + '\n')
+    out = mgr.outcome(read_state(info), dead)
+    if out:
+      end = out
+      break
+    if trunc or n >= length:
+      break
+  legs = {}
+  for nm, _, status, _ in mgr.log:
+    legs[f'{nm}_{status}'] = legs.get(f'{nm}_{status}', 0) + 1
+  return dict(
+      start=name, length=n, ret=0.0, shaping=0.0,
+      game_score=int(info.get('score', 0)) - score0, job_at_start=job0,
+      accepted_at=accepted_at, max_stage=int(info.get('mission_stage', 0)),
+      min_goal_dist=round(min_goal, 1), enter_exit_frac=round(ee / max(n, 1), 4),
+      in_vehicle_frac=round(car / max(n, 1), 4), end=end, legs=legs)
+
+
+def read_state(info):
+  return read(info)
+
+
+def _worker(job):
+  start, seed, episodes, out, length, trace = job
+  from gta1env.env import GTA1Config, GTA1Env
+  from manager import ScriptedManager
+  os.makedirs(out, exist_ok=True)
+  env = GTA1Env(GTA1Config(
+      frameskip=4, episode_steps=length, noop_max=30, grayscale=True,
+      obs_width=64, obs_height=64, frame_stack=1, cash_scale=0, score_scale=0,
+      death_penalty=0, distance_scale=0, novelty_scale=0, respawn_distance=0,
+      reward_clip=1e9), seed=seed)
+  env.set_boot_states([start])
+  mgr = ScriptedManager()
+  tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
+  with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
+    for _ in range(episodes):
+      stats = run_episode(env, mgr, length, tf)
+      fh.write(json.dumps(stats) + '\n')
+      fh.flush()
+      print(json.dumps(stats), flush=True)
+  env.close()
+
+
+def main():
+  ap = argparse.ArgumentParser()
+  ap.add_argument('--start', required=True)
+  ap.add_argument('--episodes', type=int, default=40)
+  ap.add_argument('--procs', type=int, default=4)
+  ap.add_argument('--seed', type=int, default=1000)
+  ap.add_argument('--length', type=int, default=4500)
+  ap.add_argument('--trace', action='store_true')
+  ap.add_argument('--out', required=True)
+  args = ap.parse_args()
+  os.chdir(REPO)
+  per = [args.episodes // args.procs + (i < args.episodes % args.procs)
+         for i in range(args.procs)]
+  jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
+           args.length, args.trace) for i, k in enumerate(per) if k]
+  if len(jobs) == 1:
+    _worker(jobs[0])
+  else:
+    with mp.get_context('spawn').Pool(len(jobs)) as pool:
+      pool.map(_worker, jobs)
+
+
+if __name__ == '__main__':
+  main()
