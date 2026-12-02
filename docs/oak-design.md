@@ -1,4 +1,4 @@
-This page records why the options agent in [`learning/options/`](https://github.com/spinworks-tech/gta1-gym/tree/ram-map-missions/learning/options) is built the way it is: the decisions, what each one was a response to, and what was tried and dropped. Results and how to run it are in the [README there](https://github.com/spinworks-tech/gta1-gym/blob/ram-map-missions/learning/options/README.md). The plan it follows is [discussion #3](https://github.com/spinworks-tech/gta1-gym/discussions/3); progress is in [#4](https://github.com/spinworks-tech/gta1-gym/discussions/4).
+This page records why the options agent in [`learning/options/`](https://github.com/spinworks-tech/gta1-gym/tree/main/learning/options) is built the way it is: the decisions, what each one was a response to, and what was tried and dropped. Results and how to run it are in the [README there](https://github.com/spinworks-tech/gta1-gym/blob/main/learning/options/README.md). The plan it follows is [discussion #3](https://github.com/spinworks-tech/gta1-gym/discussions/3); progress is in [#4](https://github.com/spinworks-tech/gta1-gym/discussions/4).
 
 Status, 2026-12-02: the manager and the workers are scripted (v3, with the police rule on by default: 155 of 160 deliveries over four starts). Nothing is learned yet. "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
 
@@ -133,7 +133,7 @@ The pedestrian reader (`read_peds`) is in the code but no worker uses it yet.
 In suggested order:
 
 1. [#10](https://github.com/spinworks-tech/gta1-gym/issues/10) Re-run random and Dreamer baselines with sticky actions, so every arm is measured the same way. Done.
-2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests. Done on `ram-map-missions` (v3 police rule, arrests 12 → 2).
+2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests. Done (v3 police rule, arrests 12 → 2).
 3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination.
 4. [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) Learned manager on mission reward only.
 5. [#7](https://github.com/spinworks-tech/gta1-gym/issues/7) Car-slot liveness and car damage, then retry taking a car on foot.
