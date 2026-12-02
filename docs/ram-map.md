@@ -19,7 +19,7 @@ How each address was found: compare RAM across conditions, then **write** each c
 | `heading` | `0x8002C97E` | u16 | 1024 per turn: 0 south, 256 east, 512 north, 768 west; follows the car when driving | authoritative on foot (writes turn the player) |
 | `target_x/y` | `0x800442E0/E4` | i32 16.16 | where the yellow arrow points | rewritten every frame |
 | `mission_stage` | `0x8001A000` | u8 | phase byte, not monotonic | read |
-| `no_job` | `0x8001A068` | u8 | 1 before the first job | read |
+| `no_job` | `0x8001A068` | u8 | 1 before the first job; stays 0 after a job is delivered or fails | read |
 | `mission_timer_hud` | `0x80044A80` | u16 | seconds on the job countdown, 0 = none | **display copy** |
 | `ammo_pistol` | `0x8002C451` | u8 | rounds; cleared on death *and* arrest | authoritative |
 | status banner | `0x8004431C` | C string(s) | `"WASTED!"`, `"MISSION"`+`"FAILED!"` | text |

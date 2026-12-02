@@ -27,7 +27,8 @@ Reward per step:
   - death_penalty                  on death (lives -1) or arrest; both end
                                    the episode
   end_on_pay > 0 also ends the episode, as a success with no penalty, on a
-  single-step score jump of at least that much (job pay). Run 4 delivered
+  single-step score jump of at least that much while a job is held (job
+  pay; gta1env.ram.job_paid, issue #12). Run 4 delivered
   at step ~110 from the route starts and spent the remaining ~3,600 steps
   on foot farming carnage score, which taught enter_exit everywhere.
 """
@@ -45,6 +46,8 @@ import numpy as np
 REPO = pathlib.Path(__file__).resolve().parents[4]
 if str(REPO) not in sys.path:
   sys.path.insert(0, str(REPO))
+
+from gta1env.ram import job_paid  # noqa: E402
 
 # The phone row. Far away, the RAM target holds the row's midpoint; within
 # ~200 units it cycles through the four booths every ~10 steps (jumps up
@@ -211,7 +214,8 @@ class GTA1(embodied.Env):
                 and moved >= self._arrest_distance)
     if dead or arrested:
       reward -= self._death_penalty
-    paid = bool(self._end_on_pay and self._end_on_pay <= dscore < 1e6)
+    paid = bool(self._end_on_pay
+                and job_paid(dscore, prev['no_job'], self._end_on_pay))
     terminal = bool(dead or arrested or paid)
     self._prev = cur
     self._done = terminal or truncated
@@ -256,6 +260,7 @@ class GTA1(embodied.Env):
     status = info.get('status_banner', '') or ''
     return dict(
         pos=pos, goal=goal, score=int(info.get('score', 0)),
+        no_job=int(info.get('no_job', 1)),
         failed='FAILED' in status, wasted='WASTED' in status)
 
   def _progress(self, cur):
