@@ -1,6 +1,7 @@
 # Options with RAM-given termination: scripted manager
 
 Written for: whoever picks up the options work next (GitHub discussion #3).
+Why it is built this way: [docs/oak-design.md](../../docs/oak-design.md).
 
 End-to-end deliveries of job 1 from the game opening, with no training.
 Options (`walk_to`, `enter_car`, `drive_to`, `exit_car`, `wait`)
@@ -76,6 +77,8 @@ distinct; "v1" is the 2026-12-01 manager re-run that way
 | job 1 accepted | 34/40 | **35/40** | 74-95% | 2,455 | 1.00 |
 | game opening | 22/40 | **31/40** | 62-88% | 3,811 | 0.06 |
 | all four | 126/160 | **141/160** | | | 0.035 |
+
+![delivery rate, v1 and v2](fig3_delivery_rate_v2.png)
 
 `enter_exit` is 0.0-0.5% of actions. Read the table honestly: only the
 opening moved by more than noise, and pooled the gain is modest. The

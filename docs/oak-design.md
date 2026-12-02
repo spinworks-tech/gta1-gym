@@ -1,0 +1,111 @@
+This page records why the options agent in [`learning/options/`](https://github.com/spinworks-tech/gta1-gym/tree/ram-map-missions/learning/options) is built the way it is: the decisions, what each one was a response to, and what was tried and dropped. Results and how to run it are in the [README there](https://github.com/spinworks-tech/gta1-gym/blob/ram-map-missions/learning/options/README.md). The plan it follows is [discussion #3](https://github.com/spinworks-tech/gta1-gym/discussions/3); progress is in [#4](https://github.com/spinworks-tech/gta1-gym/discussions/4).
+
+Status, 2026-12-02: the manager and the workers are scripted. Nothing is learned yet. "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
+
+## The problem it answers
+
+Job 1 in GTA 1 is: walk to a phone, walk 3,800 units to a car, get in, drive 3,400 units by road, park in a garage. Five Dreamer runs with one flat policy over 14 buttons never delivered from the car's starting spot. Two things kept going wrong:
+
+- **Every movement reward was hacked.** Three for three. The worst attractor is the `enter_exit` button: toggling in and out of a car teleports the sprite, and any distance-based bonus pays for it.
+- **The task is long and the reward is sparse.** 4,500 steps per episode, two payments (+5,000 and +20,000), nothing in between that cannot be farmed.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  RAM["PS1 RAM, read every step<br/>position, in-vehicle flag, arrow target,<br/>score, wanted, car records"]
+  MAP["Road map<br/>driven cells + driven moves, A* waypoints"]
+  MGR["Manager<br/>picks the option and its goal,<br/>preempts when the arrow moves"]
+  OPT["Option<br/>goal, termination from RAM, step budget,<br/>action mask"]
+  WRK["Worker policy inside the option<br/>scripted today, learned next"]
+  ENV["Emulator: 14 primitive actions"]
+  RAM --> MGR
+  MAP --> MGR
+  MGR -- "option + goal" --> OPT
+  RAM --> OPT
+  OPT -- "masked action set" --> WRK
+  WRK -- "one action" --> ENV
+  ENV --> RAM
+  OPT -- "success / fail / preempted" --> MGR
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> walk_to: on foot
+  [*] --> drive_to: in a vehicle
+  walk_to --> walk_to: waypoint reached, or stuck (replan)
+  walk_to --> enter_car: job accepted and within 48 of the target car
+  enter_car --> wait: in the car (arrow still on this car)
+  enter_car --> walk_to: budget spent
+  wait --> drive_to: arrow moved on (preempted)
+  wait --> exit_car: arrow did not move, wrong vehicle
+  exit_car --> walk_to: on foot again
+  drive_to --> drive_to: waypoint reached, or stuck (replan)
+  drive_to --> walk_to: pulled out of the car
+  drive_to --> wait: final goal reached, no pay yet
+  drive_to --> [*]: paid
+```
+
+## Design decisions
+
+### 1. Termination comes from RAM, not from a learned predictor
+
+The hard part of options is usually knowing when one has finished. Here the game says so: `ctrl_mode` is 0 in a vehicle and 2 on foot, `ctrl_x/y` is the position, and the yellow arrow's target is a pair of integers. So "entered the car", "reached the waypoint" and "the job moved to its next phase" are exact tests, with no classifier to train and no threshold to tune.
+
+Consequence: the option set is fixed by what RAM can test. Option discovery, the "O" that OaK treats as learned, is not attempted.
+
+### 2. Masks remove attractors instead of penalising them
+
+Inside `drive_to` and `walk_to` the `enter_exit` action does not exist. A penalty or an annealed bonus was tried in earlier runs and the behaviour persisted as a local optimum. A mask cannot be farmed. `enter_exit` went from 6% of actions (Dreamer run 5) to under 0.5%.
+
+Rule of thumb that came out of this: if an action is only ever correct in one phase of the task, give it its own option and delete it everywhere else.
+
+### 3. The manager is judged on game reward only
+
+The manager ends an episode on job pay, death, arrest, `MISSION FAILED!` or the step limit. It has no shaping term, so it has nothing to farm. Any dense signal lives inside a worker, where the goal is 100 units away and the geometric ceiling on shaping is small and checkable.
+
+### 4. The game's own arrow is the goal source
+
+The manager does not know the mission script. It follows the arrow target and treats a jump of more than 128 units as a new phase, preempting whatever option is running. This kept job-specific knowledge down to two things: which booth is job 1, and how to line up on one garage door.
+
+Known traps with the arrow, each of which cost a bug:
+
+- In the job's car, for about 25 steps after getting in, the arrow points at the car itself.
+- For a few steps after a job is accepted, it still points at the phone.
+- It follows the job's car if something pushes that car.
+
+### 5. The scripted workers see what a learned worker would see
+
+Heading, bearing to the goal, distance, speed. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have.
+
+### 6. The road map is experience, not level data
+
+No disc parsing. Every in-vehicle position in the Dreamer replay buffers is on a drivable surface, so a histogram of them on a 32-unit grid is a map. Three refinements, each from a specific stall:
+
+- **Record moves, not just cells.** Two driven cells can have a fence between them. A cell-to-neighbour move that no car ever made costs 25 times more.
+- **Trust well-driven cells more.** Cost 1 for 8+ visits, 8 for 2-7, 16 for one.
+- **Stay off the edge.** Cells next to undriven ones cost more: they are pavements and gaps a car only just fits through.
+
+The planner is A\*. The manager skips a waypoint only when the straight line to the next one stays on driven cells.
+
+### 7. Evaluation has to manufacture its own variance
+
+The emulator is deterministic and so is the manager. With only a random number of no-op steps at reset there are 31 possible episodes per start, and 20 episodes contained many exact repeats. The first reported results (6/20 from the opening) were wrong by a factor of two for that reason. Evaluation now uses sticky actions (each action repeats the previous one with probability 0.1) and 40 episodes per start, and reports Wilson intervals.
+
+Sticky actions also forced one design change: an option is told which action really ran, because the game ignores a forward press that directly follows a reverse press, and the release in between must be judged on what the game saw.
+
+## Tried and dropped
+
+| idea | result | why it is off |
+|---|---|---|
+| Take a standing car instead of walking | 16/40 from the opening, against 31/40 walking | The borrowed car stalls on the next leg; car slots keep stale positions and no liveness byte is known |
+| Steer round and lift off for a car ahead | 35-37/40 with, 37/40 without | No measurable effect; when wanted, slowing is what gets you arrested |
+| Shaping toward the arrow target (Dreamer run 1) | farmed: 302 against a ceiling of 145 | The target is a function of the player's own state |
+| Annealing a hackable bonus to zero | behaviour persisted | Nothing penalises it afterwards |
+
+## Open questions
+
+- **Arrests are the main remaining failure** (12 of 19). A wanted level starts in about 45% of drives. Pedestrian and police positions are not read from RAM yet.
+- **What should a learned manager choose?** A waypoint every K steps, or an option plus a waypoint. The second is closer to OaK and has a much smaller action space.
+- **How short must a `drive_to` leg be to learn?** Progress-only shaping worked from 250 units and failed from 3,400. The plan is 300-800.
+- **Where does knowledge go?** The "K" in OaK is a model of what each option does. The road map is a hand-built instance of it for `drive_to`. A learned option model would replace the map.
