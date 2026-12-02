@@ -109,3 +109,14 @@ Sticky actions also forced one design change: an option is told which action rea
 - **What should a learned manager choose?** A waypoint every K steps, or an option plus a waypoint. The second is closer to OaK and has a much smaller action space.
 - **How short must a `drive_to` leg be to learn?** Progress-only shaping worked from 250 units and failed from 3,400. The plan is 300-800.
 - **Where does knowledge go?** The "K" in OaK is a model of what each option does. The road map is a hand-built instance of it for `drive_to`. A learned option model would replace the map.
+
+## Tracking issues
+
+In suggested order:
+
+1. [#10](https://github.com/spinworks-tech/gta1-gym/issues/10) Re-run random and Dreamer baselines with sticky actions, so every arm is measured the same way.
+2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests.
+3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination.
+4. [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) Learned manager on mission reward only.
+5. [#7](https://github.com/spinworks-tech/gta1-gym/issues/7) Car-slot liveness and car damage, then retry taking a car on foot.
+6. [#11](https://github.com/spinworks-tech/gta1-gym/issues/11) Re-record the videos with the v2 manager.
