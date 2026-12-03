@@ -29,7 +29,7 @@ def run_episode(env, mgr, length, trace=None):
   mgr.reset(info)
   name = env.boot_state_names[env._boot_index]
   score0 = int(info.get('score', 0))
-  n = ee = car = 0
+  n = ee = car = learned = 0
   accepted_at = None
   end = 'timeout'
   job0 = not info.get('no_job', 1)
@@ -43,6 +43,7 @@ def run_episode(env, mgr, length, trace=None):
     wanted = max(wanted, int(info.get('wanted', 0)))
     ee += a == ENTER_EXIT
     car += info.get('ctrl_mode', 2) == 0
+    learned += bool(getattr(mgr.option, 'learned', False))
     if not job0 and accepted_at is None and not info.get('no_job', 1):
       accepted_at = n
     st = mgr.prev
@@ -70,7 +71,8 @@ def run_episode(env, mgr, length, trace=None):
       game_score=int(info.get('score', 0)) - score0, job_at_start=job0,
       accepted_at=accepted_at, max_stage=int(info.get('mission_stage', 0)),
       min_goal_dist=round(min_goal, 1), enter_exit_frac=round(ee / max(n, 1), 4),
-      in_vehicle_frac=round(car / max(n, 1), 4), end=end, legs=legs,
+      in_vehicle_frac=round(car / max(n, 1), 4), learned_frac=round(learned / max(n, 1), 4),
+      end=end, legs=legs,
       max_wanted=wanted, cars_taken=mgr.cars_taken, end_pos=(round(mgr.prev['x']), round(mgr.prev['y'])),
       end_mode=mgr.prev['mode'])
 
@@ -80,7 +82,7 @@ def read_state(info):
 
 
 def _worker(job):
-  start, seed, episodes, out, length, trace, sticky, cars, police = job
+  start, seed, episodes, out, length, trace, sticky, cars, police, worker, greedy = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -90,8 +92,12 @@ def _worker(job):
       death_penalty=0, distance_scale=0, novelty_scale=0, respawn_distance=0,
       reward_clip=1e9), seed=seed)
   env.set_boot_states([start])
+  policy = None
+  if worker:
+    from drive_policy import DrivePolicy
+    policy = DrivePolicy(worker, seed=seed, greedy=greedy)
   mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1,
-                        police=police)
+                        police=police, worker=policy)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -122,13 +128,19 @@ def main():
                   help='drive_to holds back behind a police car ahead '
                   'instead of running into it (needs --cars >= 1); '
                   '--no-police reproduces v2')
+  ap.add_argument('--worker', default=None,
+                  help='drive_to checkpoint from train_drive.py: drives the '
+                  'road-waypoint legs (needs --cars >= 1); issue #8')
+  ap.add_argument('--greedy', action='store_true',
+                  help='argmax actions from --worker (default: sampled, seeded)')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
   per = [args.episodes // args.procs + (i < args.episodes % args.procs)
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
-           args.length, args.trace, args.sticky, args.cars, args.police) for i, k in enumerate(per) if k]
+           args.length, args.trace, args.sticky, args.cars, args.police,
+           args.worker and os.path.abspath(args.worker), args.greedy) for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])
   else:

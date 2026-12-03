@@ -570,6 +570,57 @@ def test_options():
     check("manager: delivery is paid", outcome(0, 20000) == "paid")
     check("manager: chain without a job runs on", outcome(1, 16000) is None)
 
+    # Learned drive_to (issue #8). step() is observe() + choose(_act()):
+    # the training env calls the halves itself.
+    from drive_policy import OBS_DIM, LearnedDriveTo, features
+    a1 = DriveTo((2000.0, 1000.0), radius=50.0, budget=100)
+    a2 = DriveTo((2000.0, 1000.0), radius=50.0, budget=100)
+    for o in (a1, a2):
+        o.start(st)
+        o.last = BACK_L
+    a1._act = lambda s: FWD
+    stepped = a1.step(st)
+    split = (a2.choose(FWD) if a2.observe(st) == "running" else None, "running")
+    check("observe + choose == step", stepped == split == (COAST, "running")
+          and a1.t == a2.t and a1.hist == a2.hist)
+
+    class Fixed:
+        def __init__(self, a):
+            self.a, self.seen = a, None
+
+        def __call__(self, obs):
+            self.seen = obs
+            return self.a
+    rm3 = Roadmap(np.ones((n, n), np.int32), close=False)
+    pol = Fixed(FWD)
+    car_st = dict(st, cars=[(9, 1100.0, 1000.0, 256)], police=[(9, 1100.0, 1000.0, 256)],
+                  wanted=0)
+    ld = LearnedDriveTo((1300.0, 1000.0), pol, rm3, radius=80.0, budget=300,
+                        slow_radius=0.0)
+    ld.start(car_st)
+    a, status = ld.step(car_st)
+    obs = pol.seen
+    check("learned drive_to acts through the policy", (a, status) == (FWD, "running"))
+    check("features: shape and finite", obs.shape == (OBS_DIM,) and np.isfinite(obs).all())
+    # goal dead ahead (east, heading 256): sin 0, cos 1; the police car
+    # 100 units ahead: forward 0.4, lateral 0, flagged.
+    car0 = 16 + 10
+    check("features: car frame",
+          abs(obs[0]) < 1e-6 and abs(obs[1] - 1) < 1e-6
+          and abs(obs[car0] - 0.4) < 1e-6 and abs(obs[car0 + 1]) < 1e-6
+          and obs[car0 + 4] == 1.0)
+    check("features: road patch from the map", obs[-1] == 1.0)
+
+    mgr = ScriptedManager(roadmap=rm3, worker=pol)
+    check("worker drives waypoint legs",
+          isinstance(mgr._drive((0.0, 0.0), radius=80.0, budget=300, slow_radius=0.0,
+                                patient=0.0), LearnedDriveTo))
+    check("final, approach and taken-car legs stay scripted",
+          not any(isinstance(mgr._drive((0.0, 0.0), **kw), LearnedDriveTo) for kw in (
+              dict(radius=48.0, slow_radius=200.0, patient=160.0),
+              dict(radius=36.0, slow_radius=220.0, cruise=6.0, passable=False),
+              dict(radius=90.0, slow_radius=260.0))))
+
 
 if __name__ == "__main__":
     if not os.path.exists(MOCK):
