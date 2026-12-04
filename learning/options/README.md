@@ -63,6 +63,103 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Result: learned drive_to (2026-12-03, issue #8, `runs/options/drive_ppo/`)
+
+**A PPO-trained `drive_to` matches scripted v3 when v3's police rule
+backs it up**: 288/320 deliveries against 297/320 (Fisher p = 0.26), 4
+starts × 2 seeds × 40 sticky episodes. Without that backup it loses
+(279/320, p = 0.025), every traced time for the same reason: it
+rear-ends the job-1 patrol car.
+
+**Setup.** The manager is v3 and unchanged. `run_scripted.py --worker
+CKPT` gives the learned policy the road-waypoint legs (radius 80, budget
+300, the ones the manager skips ahead on). The final leg, the garage
+approach and taken-car legs stay scripted. That is 17-33% of the steps from the
+opening, job accepted and route far, and 67-70% from Jimmy's car. Mask
+(actions 0-9: no `enter_exit`, no fire), termination, budget and the
+reverse/forward release are `DriveTo`'s own. `Option.step` is now
+`observe()` + `choose()`, so the training env runs the same bookkeeping
+(scripted v3 episodes are byte-identical to before).
+
+- *Observation* (`drive_policy.features`, 140 floats, all RAM): goal
+  bearing and distance in the car's frame, own speed, stuck indicator,
+  leg type, wanted level, last action, the 4 nearest cars (offset,
+  relative heading, police flag), and a 10 × 9 patch of the road map
+  around the car (which cells cars were driven on).
+- *Env* (`drive_env.py`): starts in Jimmy's car (the 7 in-car
+  savestates); routes to road-map points 300-800 units away, legs handed
+  out as the manager does. Reward: 0.01 per unit of new closest approach
+  to the leg's goal, +0.5 per leg, +1 per destination, -1 per wanted
+  level gained, -3 and the end on death, arrest, a failed leg or leaving
+  the car. Being put out at Dulli's door (a random route delivering job
+  1) ends the episode without a penalty.
+- *PPO* (`train_drive.py`): MLP 256-256, 16 envs, 5M steps, 1.9 h at
+  ~720 steps/s.
+
+**On its own routes the learned worker beats the scripted one**
+(`eval_drive.py`, the same 40 routes for both):
+
+| worker | destinations / 1k steps | legs / 1k | units / step | wanted / 1k | shaping / ceiling |
+|---|---|---|---|---|---|
+| scripted v3 | 6.37 | 54.8 | 6.96 | 0.17 | 0.506 |
+| learned (run 1) | **7.77** | 59.6 | 7.80 | 0.17 | 0.503 |
+
+The shaping takes the same share of its ceiling for both, and the
+action mixes are close (forward and forward-turns ~75%), so nothing is
+being farmed.
+
+**In the job** (manager v3, sticky 0.1, seeds 1000 and 3000; v3 at seed
+3000 for the opening, accepted and route far was run for this):
+
+| start | v3 | learned | learned + shield | median steps v3 / learned / shield | wanted episodes v3 / learned / shield |
+|---|---|---|---|---|---|
+| route far | 79/80 | 80/80 | 80/80 | 313 / **252** / 252 | 0 / 0 / 0 |
+| Jimmy's car | 78/80 | 71/80 | **79/80** | 1,012 / 957 / 1,133 | 5 / 22 / 6 |
+| job accepted | 74/80 | 71/80 | 72/80 | 2,407 / 2,365 / 2,478 | 11 / 22 / 7 |
+| opening | 66/80 | 57/80 | 57/80 | 3,690 / 3,708 / 3,758 | 9 / 24 / 8 |
+| all | **297/320** | 279/320 | **288/320** | | 25 / 68 / 21 |
+
+Arrests: v3 5, learned 19, learned + shield 3.
+
+**Why the plain learned worker loses.** All 11 wanted levels traced
+from Jimmy's car (seed 3000) started on a learned leg, 7 of them at steps
+183-241 around x 9100-9700, y 7300-7570. Re-run with the police cars
+logged, every one was the same as v3 found in issue #6: full throttle (15-18
+units per step) into the patrol car (slot 30), 39-70 units ahead, same
+direction, within ±30 laterally. The policy sees where police cars are but
+not how fast they go, and in training a wanted level is cheap: most never
+become an arrest.
+
+**Shield** (`--shield`): v3's police rule (`DriveTo._hold`) overrides the
+policy while a police car is close ahead in our lane; the policy drives
+the rest. No retraining. It removes the gap from Jimmy's car (79/80) and
+brings wanted levels below v3's. Its cost is time: trailing the patrol
+car takes the median from Jimmy's car to 1,133 steps. From the opening
+that time is short: 18 of its 23 failures are timeouts (v3: 11 of 14),
+with the job accepted at steps 1,400-2,700 and the car at the door.
+
+**Run 2 made it worse** (`runs/options/drive_ppo/run2`): half the routes
+to the job-1 approach point (7600, 6840) and a wanted penalty of 3. In
+training, wanted levels went up (0.32 per 1k steps against 0.16), and from
+Jimmy's car it delivered 67/80 with wanted in 44 episodes. Seeing the
+patrol car more often is no help without its speed.
+
+A first run (`run0_garage_penalised`, stopped at 250k steps) counted
+being put out at Dulli's door as leaving the car (-3), which would have
+taught the worker to keep away from the garage.
+
+Reproduce:
+
+```
+.venv/bin/python learning/options/train_drive.py --envs 16 --total-steps 5000000 \
+    --out runs/options/drive_ppo/run1
+.venv/bin/python learning/options/eval_drive.py --worker runs/options/drive_ppo/run1/final.pt \
+    --episodes 40 --out runs/options/drive_ppo/eval/routes
+.venv/bin/python learning/options/run_scripted.py --start config/mission_states/job1_in_car.state \
+    --episodes 40 --procs 4 --seed 1000 --worker runs/options/drive_ppo/run1/final.pt --shield \
+    --out runs/options/drive_ppo/eval/shield_in_car_s1000
+```
+
 ## Result v3: police rule (2026-12-02, issue #6, `runs/options/police/`)
 
 The pedestrian and police records are now known (`docs/ram-map.md`,
@@ -352,12 +449,12 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
 
 ## Next
 
-1. **Learned workers** behind the same masks and terminations: train
-   `drive_to` on random road-map goals 300-800 units away (short legs,
-   where progress-only shaping is known to work), `walk_to` likewise,
-   and plug them in through the `Option.act` interface. The scripted
-   manager stays, which isolates the worker comparison. Evaluate with
-   `--sticky 0.1` and 40 episodes per start, 2-3 seeds.
+1. **Learned workers.** `drive_to` done (issue #8): it ties v3 with the
+   police rule as a shield. To drop the shield, give the policy the
+   other cars' velocities (slot positions differenced across steps) and
+   make a wanted level cost what an arrest costs. `walk_to` follows the
+   same recipe; walking is ~2 units per step, so it is where the
+   opening's timeouts are.
 2. **Arrests.** Done for the main cause (v3 police rule, 12 → 2 in
    160). The 2-3 left happen at wanted 1 near the garage; `read_peds`
    gives officer positions if a worker should steer clear of them.

@@ -136,14 +136,26 @@ class DrivePolicy:
 class LearnedDriveTo(DriveTo):
   """drive_to with the learned policy in place of the scripted `_act`.
   Mask, termination, budget and the reverse/forward release are
-  DriveTo's own."""
+  DriveTo's own.
+
+  shield: the scripted police rule (DriveTo._hold, v3) overrides the
+  policy while a police car is close ahead in our lane. Run 1's policy
+  started every traced wanted level by rear-ending the job-1 patrol car
+  at 15-18 units per step, 39-70 units behind it: it sees where police
+  cars are but not how fast they go."""
   name = 'drive_to'
 
-  def __init__(self, goal, policy, roadmap, **kw):
+  def __init__(self, goal, policy, roadmap, shield=False, **kw):
     super().__init__(goal, **kw)
     self.policy = policy
     self.roadmap = roadmap
+    self.shield = shield
     self.learned = True
 
   def _act(self, st):
+    if self.shield:
+      speed = self.moved(3) / 3.0 if len(self.hist) > 3 else self.moved(1)
+      hold = self._hold(st, 0.0 if math.isinf(speed) else speed)
+      if hold is not None:
+        return hold
     return self.policy(features(st, self, self.roadmap))

@@ -51,12 +51,13 @@ WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entr
 class ScriptedManager:
 
   def __init__(self, roadmap=None, ram=None, take_cars=True, police=True,
-               worker=None):
+               worker=None, shield=False):
     self.roadmap = roadmap or Roadmap.load()
     self.police = police     # drive_to follows police cars (needs ram)
     # worker: a drive_policy.DrivePolicy that drives the road-waypoint
     # legs (issue #8). The final leg and the garage approach stay scripted.
     self.worker = worker
+    self.shield = shield     # the v3 police rule overrides the worker
     self.ram = ram           # env.ram, for the car records; None = no cars
     self.take_cars = take_cars
     self.option = None
@@ -231,7 +232,8 @@ class ScriptedManager:
     if (self.worker is not None and kw.get('passable', True)
         and kw.get('slow_radius', 200.0) == 0.0 and not kw.get('patient')):
       from drive_policy import LearnedDriveTo
-      return LearnedDriveTo(goal, self.worker, self.roadmap, police=self.police, **kw)
+      return LearnedDriveTo(goal, self.worker, self.roadmap, shield=self.shield,
+                            police=self.police, **kw)
     return DriveTo(goal, police=self.police, **kw)
 
   def executed(self, a):

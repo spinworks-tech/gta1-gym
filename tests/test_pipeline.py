@@ -611,6 +611,19 @@ def test_options():
           and obs[car0 + 4] == 1.0)
     check("features: road patch from the map", obs[-1] == 1.0)
 
+    # Shield: v3's police rule overrides the policy behind a police car.
+    def shielded(**kw):
+        d = LearnedDriveTo((2000.0, 1000.0), Fixed(FWD), rm3, radius=80.0, budget=300,
+                           slow_radius=0.0, **kw)
+        d.start(st)
+        d.hist = [(1000.0 - 12 * k, 1000.0) for k in range(9, -1, -1)]
+        d.t = 20
+        return d
+    check("shield holds back behind police", shielded(shield=True)._act(patrol) == BACK)
+    check("no shield: the policy drives on", shielded()._act(patrol) == FWD)
+    check("shield idle without police",
+          shielded(shield=True)._act(dict(patrol, police=[])) == FWD)
+
     mgr = ScriptedManager(roadmap=rm3, worker=pol)
     check("worker drives waypoint legs",
           isinstance(mgr._drive((0.0, 0.0), radius=80.0, budget=300, slow_radius=0.0,

@@ -82,7 +82,7 @@ def read_state(info):
 
 
 def _worker(job):
-  start, seed, episodes, out, length, trace, sticky, cars, police, worker, greedy = job
+  start, seed, episodes, out, length, trace, sticky, cars, police, worker, greedy, shield = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -97,7 +97,7 @@ def _worker(job):
     from drive_policy import DrivePolicy
     policy = DrivePolicy(worker, seed=seed, greedy=greedy)
   mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1,
-                        police=police, worker=policy)
+                        police=police, worker=policy, shield=shield)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -131,6 +131,8 @@ def main():
   ap.add_argument('--worker', default=None,
                   help='drive_to checkpoint from train_drive.py: drives the '
                   'road-waypoint legs (needs --cars >= 1); issue #8')
+  ap.add_argument('--shield', action='store_true',
+                  help='the v3 police rule overrides --worker behind a police car')
   ap.add_argument('--greedy', action='store_true',
                   help='argmax actions from --worker (default: sampled, seeded)')
   ap.add_argument('--out', required=True)
@@ -140,7 +142,8 @@ def main():
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
            args.length, args.trace, args.sticky, args.cars, args.police,
-           args.worker and os.path.abspath(args.worker), args.greedy) for i, k in enumerate(per) if k]
+           args.worker and os.path.abspath(args.worker), args.greedy, args.shield)
+          for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])
   else:
