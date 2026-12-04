@@ -173,22 +173,34 @@ class Option:
 
   def step(self, st):
     """Returns (action, status); status in running / success / fail."""
+    status = self.observe(st)
+    if status != 'running':
+      return COAST, status
+    return self.choose(self._act(st)), 'running'
+
+  # step() is observe() then choose(_act()). The learned worker's training
+  # env (drive_env.py) calls the two halves itself, with the policy's
+  # action in between, so training and deployment share this bookkeeping.
+  def observe(self, st):
+    """Record the new state; returns running / success / fail."""
     self.t += 1
     self.hist.append((st['x'], st['y']))
     del self.hist[:-12]
     if self.goal:
       self.best_dist = min(self.best_dist, dist(st, self.goal))
     status = self._status(st)
-    if status != 'running':
-      return COAST, status
-    if self.t > self.budget:
-      return COAST, 'fail'
-    a = self._act(st)
+    if status == 'running' and self.t > self.budget:
+      status = 'fail'
+    return status
+
+  def choose(self, a):
+    """The action to send for a chosen one: masked, and with a release
+    between reverse and forward."""
     assert a in self.allowed, (self.name, a)
     if gear(a) and gear(self.last) and gear(a) != gear(self.last):
       a = COAST            # release between reverse and forward
     self.last = a
-    return a, 'running'
+    return a
 
   def velocity(self, st):
     """Units per step along the facing: negative = rolling backwards."""

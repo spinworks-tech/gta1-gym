@@ -390,6 +390,17 @@ From Jimmy's car over two seeds: 68/80 → 78/80. It is **on by default**
 (v3); `run_scripted.py --no-police` gives v2. Details in
 `learning/options/README.md`.
 
+**Learned drive_to (2026-12-03, issue #8):** PPO on RAM features
+(goal in the car's frame, speed, nearby cars with a police flag, a road-map
+patch), 5M steps, trained on road routes handed out leg by leg like the
+manager does. On those routes it beats the scripted worker (7.8 vs 6.4
+destinations per 1k steps, same wanted rate). In the job it rear-ends the
+patrol car (279/320 vs v3's 297/320, p = 0.025) because it does not see car
+speeds. With v3's police rule as a shield (`run_scripted.py --worker ...
+--shield`) it ties v3: 288/320 (p = 0.26), wanted in 21 episodes against 25.
+More route time on the patrol car and a 3× wanted penalty made it worse
+(run 2). Details in `learning/options/README.md`.
+
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),
 then a learned manager on mission reward only; the scripted manager is
