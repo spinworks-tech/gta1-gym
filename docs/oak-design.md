@@ -1,6 +1,6 @@
 This page records why the options agent in [`learning/options/`](https://github.com/spinworks-tech/gta1-gym/tree/main/learning/options) is built the way it is: the decisions, what each one was a response to, and what was tried and dropped. Results and how to run it are in the [README there](https://github.com/spinworks-tech/gta1-gym/blob/main/learning/options/README.md). The plan it follows is [discussion #3](https://github.com/spinworks-tech/gta1-gym/discussions/3); progress is in [#4](https://github.com/spinworks-tech/gta1-gym/discussions/4).
 
-Status, 2026-12-02: the manager and the workers are scripted (v3, with the police rule on by default: 155 of 160 deliveries over four starts). Nothing is learned yet. "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
+Status, 2026-12-04: the manager is scripted (v3, with the police rule on by default: 155 of 160 deliveries over four starts). The first learned part is a PPO `drive_to` worker ([#14](https://github.com/spinworks-tech/gta1-gym/pull/14)): with v3's police rule as a shield it ties the scripted worker, 288/320 against 297/320 (p = 0.26). "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
 
 ## The problem it answers
 
@@ -17,7 +17,7 @@ flowchart TD
   MAP["Road map<br/>driven cells + driven moves, A* waypoints"]
   MGR["Manager<br/>picks the option and its goal,<br/>preempts when the arrow moves"]
   OPT["Option<br/>goal, termination from RAM, step budget,<br/>action mask"]
-  WRK["Worker policy inside the option<br/>scripted today, learned next"]
+  WRK["Worker policy inside the option<br/>scripted, or PPO for drive_to"]
   ENV["Emulator: 14 primitive actions"]
   RAM --> MGR
   MAP --> MGR
@@ -62,7 +62,7 @@ Rule of thumb that came out of this: if an action is only ever correct in one ph
 
 ### 3. The manager is judged on game reward only
 
-The manager ends an episode on job pay, death, arrest, `MISSION FAILED!` or the step limit. It has no shaping term, so it has nothing to farm. Any dense signal lives inside a worker, where the goal is 100 units away and the geometric ceiling on shaping is small and checkable.
+The manager ends an episode on job pay, death, arrest, `MISSION FAILED!` or the step limit. It has no shaping term, so it has nothing to farm. Job pay is a one-step score jump of 15,000 or more *while a job is held*: without that condition, pedestrians electrocuted on the railway paid a doubling chain up to +16,000 in one step and counted as a delivery ([#12](https://github.com/spinworks-tech/gta1-gym/issues/12)). Any dense signal lives inside a worker, where the goal is 100 units away and the geometric ceiling on shaping is small and checkable.
 
 ### 4. The game's own arrow is the goal source
 
@@ -76,7 +76,7 @@ Known traps with the arrow, each of which cost a bug:
 
 ### 5. The scripted workers see what a learned worker would see
 
-Heading, bearing to the goal, distance, speed, and (since v3) the positions and headings of police cars. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have: a learned `drive_to` gets the police cars as input too.
+Heading, bearing to the goal, distance, speed, and (since v3) the positions and headings of police cars. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have: a learned `drive_to` gets the police cars as input too. That turned out to be not quite enough: the PPO worker sees police cars' positions but not their speed, and rear-ends the slow patrol car (279/320 alone, 288/320 with the police rule as a shield). Car velocities are the next input to add.
 
 ### 6. The road map is experience, not level data
 
@@ -125,7 +125,7 @@ The pedestrian reader (`read_peds`) is in the code but no worker uses it yet.
 
 - **What is left after the police rule?** 5 failures in 160: 2 arrests at wanted 1 near the garage, 3 timeouts from the opening where the walk to the car ran late. Walking speed (about 2 units per step) is now the bigger limit from the opening.
 - **What should a learned manager choose?** A waypoint every K steps, or an option plus a waypoint. The second is closer to OaK and has a much smaller action space.
-- **How short must a `drive_to` leg be to learn?** Progress-only shaping worked from 250 units and failed from 3,400. The plan is 300-800.
+- **How short must a `drive_to` leg be to learn?** Partly answered: PPO trained on routes 300-800 units away, handed out leg by leg as the manager does, learned to drive them faster than the scripted worker (7.8 against 6.4 destinations per 1,000 steps). Progress-only shaping had failed from 3,400.
 - **Where does knowledge go?** The "K" in OaK is a model of what each option does. The road map is a hand-built instance of it for `drive_to`. A learned option model would replace the map.
 
 ## Tracking issues
@@ -134,7 +134,9 @@ In suggested order:
 
 1. [#10](https://github.com/spinworks-tech/gta1-gym/issues/10) Re-run random and Dreamer baselines with sticky actions, so every arm is measured the same way. Done.
 2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests. Done (v3 police rule, arrests 12 → 2).
-3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination.
+3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination. First version merged ([#14](https://github.com/spinworks-tech/gta1-gym/pull/14)); open until it matches v3 without the shield.
 4. [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) Learned manager on mission reward only.
 5. [#7](https://github.com/spinworks-tech/gta1-gym/issues/7) Car-slot liveness and car damage, then retry taking a car on foot.
-6. [#11](https://github.com/spinworks-tech/gta1-gym/issues/11) Re-record the videos with the current (v3) manager.
+6. [#11](https://github.com/spinworks-tech/gta1-gym/issues/11) Re-record the videos with the v3 manager.
+
+Also done: [#12](https://github.com/spinworks-tech/gta1-gym/issues/12) job pay counts only while a job is held ([#13](https://github.com/spinworks-tech/gta1-gym/pull/13)).

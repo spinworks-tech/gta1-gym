@@ -21,7 +21,7 @@ flowchart TD
   MAP["Road map (roadmap.py)<br/>driven cells + driven moves, A* waypoints"]
   MGR["Manager (manager.py)<br/>picks the option and its goal,<br/>preempts when the arrow moves,<br/>ends the episode on pay / death / arrest"]
   OPT["Option (options.py)<br/>goal, termination from RAM, step budget,<br/>action mask"]
-  WRK["Worker policy inside the option<br/>scripted controller today, learned next"]
+  WRK["Worker policy inside the option<br/>scripted controller, or PPO for drive_to"]
   ENV["Emulator: 14 primitive actions, frameskip 4"]
   RAM --> MGR
   MAP --> MGR
