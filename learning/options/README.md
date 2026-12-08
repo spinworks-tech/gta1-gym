@@ -301,7 +301,12 @@ Tried and not shipped (both stay in the code, off by default):
   the leg to Jimmy's car (some crawl at 2-3 units per step before the
   player dies in them, probably damage), or the record it was picked
   from is stale. Needs a liveness byte for car slots and a damage
-  reading before it is worth another try.
+  reading before it is worth another try. Under v3 it is 13/40 against
+  37/40 walking: most failures answer booth 2-4 instead of job 1's. A
+  fix that stopped the borrowed car below booth 1 and walked a lane under
+  the other booths' answer zones (2026-12-08, not shipped) made it 15/40
+  (p = 0.81 against 13/40). 24 of 40 episodes still never reached
+  Jimmy's car; the 25 failures were 17 timeouts, 5 deaths and 3 arrests.
 - **Steering round and lifting off for a car ahead** (`avoid=True`):
   35-37/40 from Jimmy's car with it, 37/40 without.
 
