@@ -267,10 +267,14 @@ should not pay the jump.
 - The garage door opens ~80 steps after a car stops at it (x ~7393,
   y 6690-6730); arriving at y 6665 or 6760 wedges on the frame.
 - Walking into a stopped car (it honks and waits) pins the player.
-- Rows y 7424-7456 between the east-west roads at y 7360 and y 7520 are
-  a wall (x 7392-7744): the stall point of Dreamer run 3's best episode
-  (862 units) and of the first scripted drives. The way round is east
-  via x ~8000.
+- Rows y 7424-7456 (x 7392-7744) are a wall: the stall point of Dreamer
+  run 3's best episode (862 units) and of the first scripted drives. The
+  city map says why: the road is block row 114 (y 7296-7360), row 116
+  (y 7424-7488) is the sunken railway trench, and rows 115/117 are
+  pavement. The way round is east via x ~8000.
+- **The railway is field cubes in the city map**, indistinguishable from
+  grass: at x 7104-7168 it runs at street level from y ~7552 and sunken
+  from y 7936. Its track is live; walks along it die at (7160, 7920).
 
 ### Still unknown
 
@@ -372,6 +376,8 @@ learning/     one folder per run that was actually executed, with its
               config, result and failure modes
 learning/options/  options with RAM termination + scripted manager
               (options.py, roadmap.py, manager.py, run_scripted.py)
+config/nyc_grid.npz  the city map from nyc.cmp (tools/map_grid.py),
+              the planner behind run_scripted.py --grid
 config/roadmap.npz  32-unit grid of in-vehicle positions from the Dreamer
               replay buffers; A* waypoints for the manager
 docs/         ram-writes.md
@@ -449,6 +455,15 @@ exists now. All their targets lie off the road map (it covers x
 the target" rule, job 3 needs a drive to (11744, 2272) and then a bomb,
 and job 4's arrow points at the drop-off, not the cabs. Details:
 `learning/options/README.md` "Probe: jobs 2-4".
+
+**City map planner (2026-12-08):** `tools/map_grid.py` decodes the PC
+`NYC.CMP` (gitignored `config/nyc.cmp` -> `config/nyc_grid.npz`), and
+`run_scripted.py --grid` plans on it: road-first for driving, pavement
+then road then field (never below ground) on foot. Job 1, 40 sticky
+episodes x 4 starts x seeds 1000/3000: 304/320 vs v3's 295/320 (p =
+0.20), opening 71/80 vs 61/80 (p = 0.06), and 25-45% fewer steps at
+every start. It covers the whole city, so jobs 2-4 are plannable.
+Details: `learning/options/README.md` "Result: city map planner".
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),

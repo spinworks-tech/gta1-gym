@@ -118,9 +118,13 @@ class Roadmap:
   # Pseudo visit counts per surface for from_grid, so the planner's
   # WEIGHTS prefer roads (cost 1), then pavement (8), then grass (16).
   GRID_COUNTS = {2: 20, 3: 2, 4: 1}   # road, pavement, field
+  # On foot: pavement first, roads only to cross (walking along the lanes
+  # got the player run over near (8323, 8758)). Field last: the railway
+  # at x ~7136 is field cubes, and walks along it were electrocuted.
+  GRID_COUNTS_WALK = {3: 20, 2: 2, 4: 1}   # pavement, road, field
 
   @classmethod
-  def from_grid(cls, path=DEFAULT_GRID_PATH, **kw):
+  def from_grid(cls, path=DEFAULT_GRID_PATH, walk=False, **kw):
     """Road map from the game's own city map (tools/map_grid.py), covering
     the whole city instead of where agents happened to drive.
 
@@ -135,9 +139,15 @@ class Roadmap:
     open_above = np.ones_like(cube_type, bool)
     open_above[:, :, 1:] = cube_type[:, :, :-1] <= 0      # -1 none, 0 air
     node = np.isin(cube_type, (2, 3, 4)) & open_above      # [bx, by, level]
+    if walk:
+      # Nothing below ground (level 3) on foot: the sunken railway at
+      # x ~7136, y 7936-8192 has sloped sides the planner took as ramps,
+      # and its track is electrified (opening walks died there).
+      node[:, :, 4:] = False
     ramp = node & (((cube_map >> 8) & 63) > 0)
     best = np.zeros(cube_type.shape[:2], np.int32)         # block pseudo count
-    for t, c in sorted(cls.GRID_COUNTS.items(), key=lambda kv: kv[1]):
+    surface_counts = cls.GRID_COUNTS_WALK if walk else cls.GRID_COUNTS
+    for t, c in sorted(surface_counts.items(), key=lambda kv: kv[1]):
       best = np.where((node & (cube_type == t)).any(-1), c, best)
 
     def joined(ax, ay, bx, by):

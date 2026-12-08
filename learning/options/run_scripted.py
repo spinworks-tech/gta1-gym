@@ -108,11 +108,12 @@ def _worker(job):
   if worker:
     from drive_policy import DrivePolicy
     policy = DrivePolicy(worker, seed=seed, greedy=greedy)
-  roadmap = None
+  roadmap = walkmap = None
   if grid:
     from roadmap import Roadmap
     roadmap = Roadmap.from_grid(grid)
-  mgr = ScriptedManager(roadmap=roadmap, ram=env.ram if cars else None,
+    walkmap = Roadmap.from_grid(grid, walk=True)
+  mgr = ScriptedManager(roadmap=roadmap, walkmap=walkmap, ram=env.ram if cars else None,
                         take_cars=cars > 1, police=police, worker=policy,
                         shield=shield, booth=booth)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None

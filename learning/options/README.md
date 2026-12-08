@@ -63,6 +63,48 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Result: city map planner (2026-12-08, `runs/options/grid/`)
+
+`tools/map_grid.py` decodes the PC `NYC.CMP` block map: per block and
+level a cube type (air, water, road, pavement, field, building), lane
+directions and slope. `Roadmap.from_grid` makes a planner graph of it
+at the usual 32-unit cells: a block is a node at every level where a
+road, pavement or field cube has air above it; neighbouring blocks join
+when they share a level or one is a ramp; everything else is a hard
+wall. Goals snap to the nearest cell reachable from the start (garage
+interiors, the crane over water). Driving prefers road, then pavement,
+then field. Walking uses a second map: pavement, then road, then field,
+and nothing below ground level. `run_scripted.py --grid` switches both.
+
+Job 1, 40 sticky episodes per start and seed, seeds 1000 and 3000,
+delivered (median steps):
+
+| start | v3 (driven road map) | grid, first | grid, fixed |
+|---|---|---|---|
+| route far | 79/80 (310) | 76/80 (315) | 79/80 (167) |
+| Jimmy's car | 78/80 (1,007) | 79/80 (755) | 78/80 (657) |
+| job accepted | 77/80 (2,585) | 69/80 (1,950) | 76/80 (2,034) |
+| opening | 61/80 (3,837) | 67/80 (3,324) | 71/80 (2,858) |
+| total | 295/320 | 291/320 | 304/320 |
+
+Total p = 0.20, opening p = 0.06 (Fisher). The first grid run failed
+two ways, both fixed:
+
+- **Garage approach.** The grid route from Jimmy's car arrives along
+  the door's own row from the east, then drove south to the old via
+  point (7600, 6840) and back. When the last legs already run along
+  the row east of the squaring point (7500, 6702), the manager now goes
+  straight there (grid only, so v3 is unchanged).
+- **Walking.** With one road-first map the player walked down the
+  lanes at x 8320-8576 and was run over at (8323, 8758). A
+  pavement-first walk map that ranked field above road then took every
+  opening episode onto the railway (0/80): the track at x 7104-7168 is
+  field cubes, live, and kills at (7160, 7920). Field last fixed it.
+
+Remaining failures: five deaths in Jimmy's car soon after boarding it,
+around (10400-10550, 5860-6170), and about seven timeouts nosed at the
+door, (7393-7470, 6664-6722).
+
 ## Probe: jobs 2-4 (2026-12-08, `runs/options/jobs/`, `runs/options/jobs_at/`)
 
 **None of jobs 2-4 can be finished with what exists now. The road map

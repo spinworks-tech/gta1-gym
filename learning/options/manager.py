@@ -59,9 +59,10 @@ PULL_AWAY = 200.0
 class ScriptedManager:
 
   def __init__(self, roadmap=None, ram=None, take_cars=True, police=True,
-               worker=None, shield=False, booth=0):
+               worker=None, shield=False, booth=0, walkmap=None):
     self.booth = booth       # which park phone to answer (0 = job 1, west)
     self.roadmap = roadmap or Roadmap.load()
+    self.walkmap = walkmap or self.roadmap
     self.police = police     # drive_to follows police cars (needs ram)
     # worker: a drive_policy.DrivePolicy that drives the road-waypoint
     # legs (issue #8). The final leg and the garage approach stay scripted.
@@ -203,7 +204,7 @@ class ScriptedManager:
           return EnterCar(xy, budget=int(d / 1.5) + 120)
       # Walk along the roads too: buildings block straight lines.
       if not self.plan or self.plan[-1] != goal:
-        self.plan = (self.roadmap.plan((st['x'], st['y']), goal) or []) + [goal]
+        self.plan = (self.walkmap.plan((st['x'], st['y']), goal) or []) + [goal]
       while len(self.plan) > 1 and dist(st, self.plan[0]) < WALK_LOOKAHEAD:
         self.plan.pop(0)
       last = len(self.plan) == 1
@@ -217,6 +218,14 @@ class ScriptedManager:
       via = approach[0] if approach else goal
       wps = self.roadmap.plan((st['x'], st['y']), via) or [via]
       self.plan = wps + list(approach[1:] if approach else [])
+      if approach and self.roadmap.hard_edges:
+        # A route that already runs along the door's row from beyond the
+        # squaring point needs no detour to the via point and back.
+        sq = approach[1]
+        direct = self.roadmap.plan((st['x'], st['y']), sq) or []
+        if len(direct) >= 3 and all(abs(w[1] - sq[1]) < 64 and w[0] > sq[0]
+                                    for w in direct[-3:-1]):
+          self.plan = direct + list(approach[2:])
     # Skip waypoints already near or behind us: aim at the first one
     # beyond LOOKAHEAD (the last one is always kept). Approach points are
     # not skipped: each is driven to, slowly.
