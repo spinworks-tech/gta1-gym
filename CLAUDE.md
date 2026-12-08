@@ -272,8 +272,8 @@ should not pay the jump.
   city map says why: the road is block row 114 (y 7296-7360), row 116
   (y 7424-7488) is the sunken railway trench, and rows 115/117 are
   pavement. The way round is east via x ~8000.
-- **The railway is field cubes in the city map**, indistinguishable from
-  grass: at x 7104-7168 it runs at street level from y ~7552 and sunken
+- **The railway is field cubes in the city map**, told apart from grass
+  only by `type_map_ext` bit 7: at x 7104-7168 it runs at street level from y ~7552 and sunken
   from y 7936. Its track is live; walks along it die at (7160, 7920).
 
 ### Still unknown
@@ -464,6 +464,11 @@ episodes x 4 starts x seeds 1000/3000: 304/320 vs v3's 295/320 (p =
 0.20), opening 71/80 vs 61/80 (p = 0.06), and 25-45% fewer steps at
 every start. It covers the whole city, so jobs 2-4 are plannable.
 Details: `learning/options/README.md` "Result: city map planner".
+Jobs 2-3 on it: job 2 delivers 8/8 from the bike to Diego's; job 3's
+bomb truck (drive slowly, run when it arms) blows the precinct in 4/8
+from the truck, then the wanted level ends the run before Tommy. Railway
+cubes carry `type_map_ext` bit 7 and are never planned over. Details:
+`learning/options/README.md` "Jobs 2-3 on the city map".
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),

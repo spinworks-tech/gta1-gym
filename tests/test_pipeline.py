@@ -457,7 +457,7 @@ Other, 22, sanb.cmp, 0,
 def _synthetic_cmp(columns, cubes):
     """Bytes of a version-331 .cmp: columns[(x, y)] = cube ids highest
     first (6 - h of them; others default to one ground cube 0); cubes =
-    list of type_map values."""
+    list of type_map values, or (type_map, type_map_ext) pairs."""
     import struct
     col_data, offsets, cache = b"", {}, {}
     def col(ids):
@@ -471,7 +471,8 @@ def _synthetic_cmp(columns, cubes):
     for y in range(256):
         for x in range(256):
             base += struct.pack("<I", col(columns.get((x, y), [0, 0, 0])))
-    blk = b"".join(struct.pack("<H6B", t, 0, 0, 0, 0, 0, 0) for t in cubes)
+    blk = b"".join(struct.pack("<H6B", *(t if isinstance(t, tuple) else (t, 0)),
+                               0, 0, 0, 0, 0) for t in cubes)
     head = struct.pack("<IBBHIIIII", 331, 1, 0, 0, 0, 0, len(col_data),
                        len(blk), 0)
     return head + bytes(base) + col_data + blk
@@ -483,13 +484,16 @@ def test_map_grid():
     import tempfile
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     sys.path.insert(0, os.path.join(ROOT, "learning", "options"))
-    from map_grid import read_cmp, ROAD, PAVEMENT, BUILDING, AIR
+    from map_grid import read_cmp, ROAD, PAVEMENT, BUILDING, AIR, FIELD
     from roadmap import Roadmap
     print("map grid")
     t = lambda ty, d=0, slope=0: (ty << 4) | d | (slope << 8)
-    # cubes: 0 air, 1 road east, 2 building, 3 road that is a ramp
-    cubes = [t(AIR), t(ROAD, 8), t(BUILDING), t(ROAD, 8, 1)]
+    # cubes: 0 air, 1 road east, 2 building, 3 road that is a ramp,
+    # 4 railway track (a field cube with type_map_ext bit 7)
+    cubes = [t(AIR), t(ROAD, 8), t(BUILDING), t(ROAD, 8, 1), (t(FIELD), 0x80)]
     ROAD3, ROAD2, RAMP2 = [1, 0, 0], [1, 0, 0, 0], [3, 0, 0, 0]  # h=3 / h=2
+    RAIL3 = [4, 0, 0]                    # track at street level
+    UNDER_RAIL = [4, 1, 0, 0]            # elevated track over a road (h=2)
     HOUSE = [2, 2, 2, 2]                                         # h=2
 
     def world(bx, by):
@@ -526,6 +530,13 @@ def test_map_grid():
               w is None or all(p[0] < 15 * 64 for p in w[:-1]))
         w = planner(grid_for([RAMP2, ROAD2, RAMP2])).plan(a, b)
         check("ramps join the levels",
+              w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
+        check("railway bit decoded", grid_for([RAIL3] * 3)["rail"][14, 6, 3])
+        w = planner(grid_for([RAIL3] * 3)).plan(a, b)
+        check("railway track is a wall",
+              w is None or all(p[0] < 15 * 64 for p in w[:-1]))
+        w = planner(grid_for([UNDER_RAIL] * 3)).plan(a, b)
+        check("road under an elevated track is open",
               w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
 
 

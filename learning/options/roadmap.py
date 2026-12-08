@@ -101,6 +101,7 @@ class Roadmap:
     self.counts = counts
     self.edges = edges
     self.hard_edges = hard_edges
+    self.no_corner_cut = False   # set for walking maps (from_grid walk=True)
     free = (counts >= min_count).astype(np.uint8)
     if close:
       import cv2
@@ -135,10 +136,15 @@ class Roadmap:
     edge of the sunken railway at y ~7450) is a wall, and walls are hard."""
     with np.load(path) as z:
       cube_type, cube_map = z['cube_type'], z['cube_map']
+      rail = z['rail'] if 'rail' in z else np.zeros(cube_type.shape, bool)
     nb_ = cube_type.shape[0]
+    # Railway field cubes are track, never a surface: the line at x ~7136
+    # is live, and the elevated one at x ~12000 took job 3's truck up onto
+    # it. An elevated track overhead leaves the street below open.
+    track = rail & (cube_type == 4)
     open_above = np.ones_like(cube_type, bool)
-    open_above[:, :, 1:] = cube_type[:, :, :-1] <= 0      # -1 none, 0 air
-    node = np.isin(cube_type, (2, 3, 4)) & open_above      # [bx, by, level]
+    open_above[:, :, 1:] = (cube_type[:, :, :-1] <= 0) | track[:, :, :-1]
+    node = np.isin(cube_type, (2, 3, 4)) & open_above & ~track   # [bx, by, level]
     if walk:
       # Nothing below ground (level 3) on foot: the sunken railway at
       # x ~7136, y 7936-8192 has sloped sides the planner took as ramps,
@@ -161,6 +167,16 @@ class Roadmap:
     k = int(BLOCK / CELL)                                  # cells per block
     n = nb_ * k
     counts = np.repeat(np.repeat(best, k, 0), k, 1)
+    if walk:
+      # Cells beside water cost as much as grass: walks steering from one
+      # cell to the next clipped a corner of the river at (9020, 7040).
+      water = np.repeat(np.repeat((cube_type == 1).any(-1) & (best == 0),
+                                  k, 0), k, 1)
+      near = np.zeros_like(water)
+      for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+          near |= np.roll(np.roll(water, dx, 0), dy, 1)
+      counts = np.where(near & (counts > 1), 1, counts)
     edges = np.zeros((n, n, 8), np.int32)
     block_ok = {}
     for di, (dx, dy) in enumerate(DIRS):
@@ -185,7 +201,9 @@ class Roadmap:
       edges[:, :, di] = (inside & (counts > 0) & (same | cross)).astype(np.int32)
     kw.setdefault('close', False)
     kw.setdefault('hard_edges', True)
-    return cls(counts, edges, **kw)
+    rm = cls(counts, edges, **kw)
+    rm.no_corner_cut = walk
+    return rm
 
   @classmethod
   def load(cls, path=DEFAULT_PATH, **kw):
@@ -312,6 +330,10 @@ class Roadmap:
           nb = (c[0] + dx, c[1] + dy)
           if not (0 <= nb[0] < n and 0 <= nb[1] < n) or not free[nb]:
             continue
+          if dx and dy and self.no_corner_cut and not all(
+              free[m] and self.seen(c, m) and self.seen(m, nb)
+              for m in ((c[0] + dx, c[1]), (c[0], c[1] + dy))):
+            continue   # on foot: a diagonal past water drowned job 2's walks
           # Diagonal moves are allowed even between blocked cells: the
           # map is thin, and the driver has its own stuck recovery.
           # Cost follows how often cars were really there: cells the

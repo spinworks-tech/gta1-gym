@@ -121,6 +121,7 @@ def _read(info, cars):
       score=int(info.get('score', 0)), lives=int(info.get('lives', 0)),
       wanted=int(info.get('wanted', 0)),
       no_job=int(info.get('no_job', 1)), stage=int(info.get('mission_stage', 0)),
+      message=info.get('message', '') or '',
       failed='FAILED' in (info.get('status_banner', '') or ''))
 
 
@@ -312,8 +313,11 @@ class DriveTo(Option):
 
   def __init__(self, goal, radius=64.0, budget=400, slow_radius=200.0,
                cruise=9.0, patient=0.0, passable=True, avoid=False,
-               police=False):
+               police=False, max_speed=None):
     super().__init__(goal, radius, budget)
+    # max_speed: lift off above this many units per step, everywhere (job
+    # 3's truck is a bomb: "Too many bumps and they blow!").
+    self.max_speed = max_speed
     # police: follow a police car that is ahead in our path instead of
     # running into it. Every wanted level in 24 logged drives from
     # Jimmy's car began as +10 for rear-ending the patrol car, 50-80 units
@@ -452,6 +456,8 @@ class DriveTo(Option):
       # circle is ~250 units, wide enough to leave the road (one car
       # swung off the avenue at (6800, 7800) onto the railway at x 7130).
       return turn
+    if self.max_speed is not None and speed > self.max_speed:
+      return turn if steer else COAST
     return fwd_turn if steer else FWD
 
   HOLD_LANE, HOLD_GAP, HOLD_MAX = 60.0, 100.0, 120

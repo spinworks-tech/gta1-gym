@@ -20,6 +20,8 @@ highest), so a column's ground is usually level 3:
 
     cube_type[x, y, level]  0 air ... 5 building (TYPES), -1 = no cube
     cube_map[x, y, level]   the cube's raw 16-bit type_map
+    rail[x, y, level]       type_map_ext bit 7: railway track (field cubes,
+                            plus a few road cubes at level crossings)
     surface[x, y]           type of the highest non-air cube
     level[x, y]             its level (lower = higher up); -1 = none
     dirs[x, y]              traffic bits of a surface road cube:
@@ -70,15 +72,18 @@ def read_cmp(data):
     blk0 = col0 + col_size
     cubes = np.frombuffer(data, '<u1', blk_size, blk0).reshape(-1, 8)
     type_map = cubes[:, 0].astype(np.int32) | (cubes[:, 1].astype(np.int32) << 8)
+    rail_bit = (cubes[:, 2] & 0x80) > 0       # type_map_ext bit 7: railway
 
     cube_map = np.zeros((256, 256, LEVELS), np.int32)
     present = np.zeros((256, 256, LEVELS), bool)
+    rail = np.zeros((256, 256, LEVELS), bool)
     for y in range(256):
         for x in range(256):
             o = col0 + int(base[y, x])          # the offset table is [y][x]
             h = struct.unpack_from('<H', data, o)[0]
             ids = struct.unpack_from(f'<{LEVELS - h}H', data, o + 2)
             cube_map[x, y, h:] = type_map[list(ids)]
+            rail[x, y, h:] = rail_bit[list(ids)]
             present[x, y, h:] = True
     cube_type = np.where(present, (cube_map >> 4) & 7, -1).astype(np.int8)
 
@@ -90,7 +95,8 @@ def read_cmp(data):
     surface = np.where(any_solid, (top_map >> 4) & 7, AIR).astype(np.int8)
     dirs = np.where(surface == ROAD, top_map & 15, 0).astype(np.uint8)
     slope = np.where(any_solid, (top_map >> 8) & 63, 0).astype(np.uint8)
-    return dict(cube_type=cube_type, cube_map=cube_map, surface=surface,
+    return dict(cube_type=cube_type, cube_map=cube_map, rail=rail,
+                surface=surface,
                 level=level, dirs=dirs, slope=slope)
 
 

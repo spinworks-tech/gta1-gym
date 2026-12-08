@@ -63,6 +63,49 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Jobs 2-3 on the city map (2026-12-08, `runs/options/jobs_grid/`)
+
+8 traced episodes per probe, `--grid`. Changes on the way:
+
+- **Railway.** `type_map_ext` bit 7 marks railway cubes (123 of 196 field
+  cube types, plus 3 road ones, presumably level crossings). Track is
+  never a planner node, and an elevated track overhead leaves the street
+  below open. Before this, job 3's route went up onto the elevated line
+  at x ~12000 and stalled at (11900, 4530); now it runs north along
+  x ~10700. Job 1 unchanged (304/320).
+- **Booths.** The pavement walk reached a pinned booth along the booth
+  row and answered the first booth it passed (most job 2/3 openings did
+  job 1). A booth answers within ~35 units in x, down to y ~8755; the
+  walk now goes along y 8850 from x 7760 and turns straight up, with
+  tight, unskippable approach points: 13 of 16 openings answered the
+  right booth.
+- **Walking by water.** No diagonal steps past a blocked cell on the
+  walking map, and cells beside water cost as much as grass: job 2's
+  walk drowned at (9020, 7040) clipping a river corner.
+- **The bomb truck.** Once a message mentions "bomb" or "explosives",
+  `drive_to` caps speed at 8 units per step and steers round cars
+  ahead (without it, "Too many bumps and they blow!" ended 3 of 4
+  drives). On "before she blows!" the player gets out and runs 300
+  units from it (standing by it, 3 of 3 died).
+- **Boarding from the far side.** Job 3's truck faces north, door on
+  the west, and the player came from the east over a strip of pavement
+  by the water and drowned (4 of 8). Within 120 units of the arrow's
+  vehicle, a player on the passenger side first walks to a point 40
+  units off the driver's door. Not on the door side: hovering at Jimmy's
+  car's door shoved it to face a wall (job 1 accepted 76/80 -> 72/80).
+
+Results:
+
+| probe | before (old road map) | now |
+|---|---|---|
+| job 2 from the bike | 0/8 delivered, wedged off the map | **8/8 paid at Diego's** (+15,000) |
+| job 2 from the opening | stuck at the first wall | right booth, then the ~9,000-unit walk to the bike times out at (9900, 3080): needs a car |
+| job 3 from the truck | wedged ~900 units in | 8/8 board and arm the bomb at the precinct, 4/8 see it blow ("Makin' bacon!"); then wanted, killed or arrested before Tommy (7328, 2800) |
+| job 3 from the opening | stuck at the first wall | about half board the truck; 2/8 armed the bomb |
+
+Next: a car for job 2's long walk, and getting away from the police
+after job 3's bomb.
+
 ## Result: city map planner (2026-12-08, `runs/options/grid/`)
 
 `tools/map_grid.py` decodes the PC `NYC.CMP` block map: per block and
