@@ -41,8 +41,11 @@ exceeds 255 or z exceeds 7; ``(0,0,0)`` is a placeholder (``unset``).
 Block positions convert to the block centre, ``64 * b + 32``.
 
 Checked against RAM (``RAM_CHECKS`` below, also stored in the database):
-the job 1 garage door, the spawn and its parked car, the South Park phone
-row and the docks crane all agree to within half a block.
+every checked position agrees to within 5 world units, most exactly.
+
+Brief texts are the PC version's. The PS1 wording differs in places
+(text 1003 swaps a crude word for "donuts"), so match a PS1 brief by its
+text id or position, never by its exact string.
 """
 import argparse, os, re, sqlite3, sys
 
@@ -58,6 +61,11 @@ SECTION_RE = re.compile(r'^\[(\d+)\]\s*$')
 
 # Commands whose first argument is the object the yellow arrow points at.
 ARROW_OPS = ('ARROW', 'ARROWCAR', 'ARROWPED')
+# Commands whose first argument is a command number (or, for SURVIVE, a
+# time), not an object id: in every use, a1 names an existing command.
+# GOTO is not here: its a1 is a door, trigger or ped.
+NON_OBJECT_OPS = ('KICKSTART', 'KILL_SIDE_PROC', 'KILL_SPEC_PROC',
+                  'NEXT_KICK', 'SURVIVE')
 
 # Script positions checked against PS1 RAM in this project
 # (CLAUDE.md "Map blocks are 64 world units"). Section 1 is Liberty City.
@@ -83,6 +91,8 @@ RAM_CHECKS = [
      'target_x/y after accepting booth 3'),
     (1, 231, 'bomb drop (job 3 second target)', 11744, 2272,
      'target_x/y in the truck'),
+    (1, 224, "Diego's garage door (job 2 drop-off)", 7072, 544,
+     "target_x/y on job 2's bike"),
 ]
 
 
@@ -202,8 +212,10 @@ CREATE VIEW script AS
          o.type AS obj_type, o.world_x, o.world_y,
          CASE WHEN c.op LIKE '%BRIEF%' THEN t.text END AS text
   FROM commands c
-  -- a1 = 0 is usually "no object" (briefs, ARROW_OFF), not object 0
+  -- a1 = 0 is usually "no object" (briefs, ARROW_OFF), not object 0, and
+  -- some ops take a command number (or a time) in a1, not an object id
   LEFT JOIN objects o ON o.section = c.section AND o.id = c.a1 AND c.a1 <> 0
+    AND c.op NOT IN ({non_object_ops})
   LEFT JOIN texts t ON c.op LIKE '%BRIEF%' AND t.key = CAST(c.a5 AS TEXT)
   ORDER BY c.section, c.line_no;
 CREATE VIEW ram_check_errors AS
@@ -212,7 +224,8 @@ CREATE VIEW ram_check_errors AS
          o.world_x - r.ram_x AS dx, o.world_y - r.ram_y AS dy, r.source
   FROM ram_checks r LEFT JOIN objects o
     ON o.section = r.section AND o.id = r.object_id;
-""".format(arrow_ops=', '.join(f"'{op}'" for op in ARROW_OPS))
+""".format(arrow_ops=', '.join(f"'{op}'" for op in ARROW_OPS),
+           non_object_ops=', '.join(f"'{op}'" for op in NON_OBJECT_OPS))
 
 
 def read_fxt(data):
