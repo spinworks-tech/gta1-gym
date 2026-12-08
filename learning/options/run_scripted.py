@@ -94,7 +94,7 @@ def read_state(info):
 
 def _worker(job):
   (start, seed, episodes, out, length, trace, sticky, cars, police, worker,
-   greedy, shield, booth) = job
+   greedy, shield, booth, grid) = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -108,9 +108,13 @@ def _worker(job):
   if worker:
     from drive_policy import DrivePolicy
     policy = DrivePolicy(worker, seed=seed, greedy=greedy)
-  mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1,
-                        police=police, worker=policy, shield=shield,
-                        booth=booth)
+  roadmap = None
+  if grid:
+    from roadmap import Roadmap
+    roadmap = Roadmap.from_grid(grid)
+  mgr = ScriptedManager(roadmap=roadmap, ram=env.ram if cars else None,
+                        take_cars=cars > 1, police=police, worker=policy,
+                        shield=shield, booth=booth)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -151,6 +155,10 @@ def main():
   ap.add_argument('--booth', type=int, default=0, choices=range(4),
                   help='park phone to answer from the opening, west to east; '
                   '0 is job 1')
+  ap.add_argument('--grid', nargs='?', default=None,
+                  const='config/nyc_grid.npz',
+                  help='plan on the city map grid from tools/map_grid.py '
+                  'instead of config/roadmap.npz')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
@@ -159,7 +167,7 @@ def main():
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
            args.length, args.trace, args.sticky, args.cars, args.police,
            args.worker and os.path.abspath(args.worker), args.greedy, args.shield,
-           args.booth)
+           args.booth, args.grid and os.path.abspath(args.grid))
           for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])
