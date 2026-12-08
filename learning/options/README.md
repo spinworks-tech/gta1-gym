@@ -92,10 +92,21 @@ What each job needs beyond job 1's options:
 - **All three: a road map of the wider city.** The routes are thousands
   of units long (job 2's first target is ~7,800 from the phones), so on
   foot they also need a car.
-- **Job 2: the get-out step has to change.** It assumes that a vehicle
-  the arrow still points at after a wait is to be left (job 1's garage
-  logic). Get out only if the arrow has not moved off the vehicle once
-  the wait is over.
+- **Job 2: don't park on the bike.** Done (`PULL_AWAY` in
+  `manager.py`, `runs/options/pullaway3/`). The get-out rule was not the
+  cause: frames show the bike lost 28 steps into the 60-step `wait`,
+  with the manager only coasting, among the Angels. The arrow leaves a
+  boarded vehicle only after ~33 steps. Now, after `enter_car` onto the
+  arrow's own vehicle, the manager drives 200 units ahead at full speed
+  until the arrow moves on, then carries on as before (wait, then get
+  out, if it hasn't). Job 2 from its target state: deaths 3/4 → 0/8;
+  all 8 ride toward Diego's and wedge off the road map (one reached
+  (7068, 502) on foot, 44 units from the target, without pay). Rolling
+  at 3 units per step instead: 4/8 died. Getting out as soon as the
+  drive arrived: job 1 opening 33/40. Job 1 over seeds 1000 and 3000
+  against v3: opening 61/80 vs 66/80 (p = 0.44), accepted 77/80 vs
+  74/80 (p = 0.50), pooled 138/160 vs 140/160 (p = 0.87); deliveries
+  take ~100-250 steps longer (median).
 - **Job 3: probably a get-out-and-run step** once the bomb arms; not
   reached.
 - **Job 4: a new skill.** Find a yellow cab with no arrow to guide you,
@@ -521,7 +532,7 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
 3. **Speed on foot.** Car taking needs slot liveness and car damage
    first (see "Tried and not shipped").
 4. **Jobs 2-4 before the learned manager** (see "Probe: jobs 2-4"):
-   road map of the wider city, then job 2's get-out rule, then job 3
+   road map of the wider city (job 2's bike fix is done), then job 3
    end to end; job 4 needs cab finding. On job 1 alone a learned
    manager can only re-learn v3's fixed sequence.
 5. **Learned manager** on mission reward only, choosing waypoints or

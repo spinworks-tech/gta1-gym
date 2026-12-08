@@ -17,7 +17,7 @@ import math
 
 from gta1env.ram import JOB_PAY as PAY, job_paid
 from options import (COAST, IN_CAR, ON_FOOT, DriveTo, EnterCar, ExitCar,
-                     Wait, WalkTo, dist, read)
+                     Wait, WalkTo, dist, face_angle, read)
 from roadmap import Roadmap
 
 ROW_MID = (7935.0, 8736.0)       # see embodied/envs/gta1.py
@@ -46,6 +46,14 @@ REACHED = 56.0               # a waypoint this close is behind us
 WALK_LOOKAHEAD = 48.0
 LEG_BUDGET = 300
 WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entry
+# Just boarded the vehicle the arrow points at: drive this far ahead
+# while the arrow catches up instead of parking. Job 2's bike, parked
+# for the wait among the Angels, was lost 28 steps in (the arrow left
+# it at ~33), and the player killed while trying to get back on.
+# At full speed: rolling at 3 units per step let the Angels catch up
+# (4 of 8 died). If it arrives before the arrow moves, the usual wait
+# and exit follow; getting out at once lost job 1 deliveries.
+PULL_AWAY = 200.0
 
 
 class ScriptedManager:
@@ -76,6 +84,8 @@ class ScriptedManager:
     self.reached = False     # final goal reached in a vehicle, no pay
     self.waited = False
     self.exited = False
+    self.boarded = False     # entered the arrow's own vehicle, arrow not moved yet
+    self.pulled = False      # pulled away from the boarding spot for this goal
     self.still = {}          # car slot -> (x, y, steps it has not moved)
     self.banned = set()      # slots that could not be entered
     self.taking = None       # slot enter_car is going for
@@ -147,7 +157,7 @@ class ScriptedManager:
     if self.final is None or dist(st, goal) > 0 and math.hypot(
         goal[0] - self.final[0], goal[1] - self.final[1]) > GOAL_MATCH:
       self.plan, self.reached, self.waited = [], False, False
-      self.exited = False
+      self.exited = self.boarded = self.pulled = False
     self.final = goal
     if st['mode'] == IN_CAR and self.reached and self.taken and not self.exited:
       self.exited = True       # a taken car: its job was the trip
@@ -157,6 +167,15 @@ class ScriptedManager:
       # wants us on foot (e.g. the target is another car). Wait first: the
       # target lags a ctrl_mode flip by a few steps, and the door of a
       # garage takes time to open.
+      if self.boarded and not self.pulled:
+        # The arrow is on the vehicle we sit in: roll on until it moves
+        # on (which preempts this option) rather than sit still.
+        self.pulled = True
+        a = face_angle(st['heading'])
+        ahead = (st['x'] + PULL_AWAY * math.cos(a),
+                 st['y'] + PULL_AWAY * math.sin(a))
+        return DriveTo(ahead, radius=48.0, budget=WAIT_STEPS,
+                       slow_radius=0.0, police=self.police)
       if not self.waited:
         self.waited = True
         return Wait(budget=WAIT_STEPS)
@@ -168,7 +187,7 @@ class ScriptedManager:
       return self._drive(self.final_goal(), radius=8.0, budget=LEG_BUDGET,
                          slow_radius=200.0, patient=200.0)
     if st['mode'] == ON_FOOT:
-      self.taken = False
+      self.taken = self.boarded = False
       self.taking = None
       at_phones = math.hypot(goal[0] - ROW_MID[0], goal[1] - ROW_MID[1]) < ROW_RADIUS
       if not st['no_job'] and not at_phones and dist(st, goal) <= 48.0:
@@ -257,6 +276,9 @@ class ScriptedManager:
         self.prev = st
         return a
       self.log.append((self.option.name, self.option.goal, status, self.option.t))
+      if (self.option.name == 'enter_car' and status == 'success'
+          and self.taking is None):
+        self.boarded = True
       if self.option.name == 'enter_car' and self.taking is not None:
         if status == 'success':
           self.taken = True
