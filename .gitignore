@@ -42,3 +42,10 @@ events.out.tfevents.*
 
 # Recorded policy videos: large binaries, and they embed game frames
 media/
+
+# PC game installers and data extracted from them (copyrighted);
+# rebuild with: python tools/mission_db.py config/mission.ini
+pcgame/
+config/mission.ini
+config/mission.db
+config/english.fxt

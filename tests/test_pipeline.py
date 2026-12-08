@@ -405,6 +405,55 @@ def test_teleport_check():
     check("maps without ctrl_x/y fall back to player_x/y", dead)
 
 
+def test_mission_db():
+    """tools/mission_db.py parses mission.ini syntax and converts units.
+
+    Synthetic lines in the file's format; no game data needed."""
+    import tempfile
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    from mission_db import build
+    print("mission db")
+    ini = """[1]
+
+Test City, 22, nyc.cmp, 0,
+100 1 1 1 1 0
+5 1 (105,119,4) PLAYER 4 256
+6 (864,14114,192) CRANE 1 512
+7 1(10,20,4) POWERUP 2 0 {no space before the bracket}
+8 (0,0,0) FUTURE 41 0
+-1
+10 ARROW 5 0 0 0 0
+11 MOBILE_BRIEF 0 0 0 0 1001
+-1[2]
+
+Other, 22, sanb.cmp, 0,
+100 1 1 1 1 0
+-1
+-1
+\x1a"""
+    with tempfile.TemporaryDirectory() as d:
+        con, counts = build(ini.splitlines(True), os.path.join(d, "m.db"))
+        check("both sections, incl. one glued to '-1'",
+              counts.get("mission") == 2)
+        check("nothing unparsed", counts.get("unparsed", 0) == 0)
+        row = con.execute("SELECT units, world_x, world_y FROM objects "
+                          "WHERE id=5").fetchone()
+        check("block position -> block centre in world units",
+              row == ("block", 6752.0, 7648.0))
+        row = con.execute("SELECT units, world_x, world_z FROM objects "
+                          "WHERE id=6").fetchone()
+        check("large coordinates are world units",
+              row == ("world", 864.0, 192.0))
+        check("placeholder (0,0,0) is unset", con.execute(
+            "SELECT units FROM objects WHERE id=8").fetchone() == ("unset",))
+        check("comment split off", con.execute(
+            "SELECT a1, comment FROM objects WHERE id=7").fetchone()
+            == (2, "no space before the bracket"))
+        check("arrow view joins its object", con.execute(
+            "SELECT type FROM arrow_targets").fetchone() == ("PLAYER",))
+        con.close()
+
+
 def test_options():
     """learning/options: option mechanics that need no emulator."""
     print("\n== options (scripted manager) ==")
@@ -648,6 +697,7 @@ if __name__ == "__main__":
     test_boot_states()
     test_reward_reweighting()
     test_teleport_check()
+    test_mission_db()
     test_scanner()
     test_options()
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")

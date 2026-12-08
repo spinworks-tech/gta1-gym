@@ -86,6 +86,47 @@ subtract the `0x80000000` base.
 Coordinates are 16.16 fixed point: `world = raw * 1.52587890625e-05`.
 Observed play sits around x 5000–9000, y 7000–11000.
 
+**Map blocks are 64 world units** (checked 2026-12-08), on the same axes
+with no offset: `block = world // 64`, x 0–255 from the left, y 0–255
+from the top. This is the grid PC `mission.ini` files use, `(x,y,z)`
+with z 0–5. The evidence is the PARK demo at
+projectcerbera.com/gta/1/tutorials/park, which rewrites job 1 on
+`nyc.cmp`. Its garage `DOOR` at block (114,104) is Dulli's garage (the
+car stops at x ≈ 7393, y 6690–6730, just east of block 114), and its
+`PLAYER` at (105,119) is the spawn near (6816, 7643). The site's "128
+pixels per cube" is in editor pixels, not RAM units. A PC copy of the
+game's `mission.ini` would therefore give phone and job-target
+positions directly. Whether the PS1 scripts are identical is unchecked:
+verify each position against `target_x/y`.
+
+**The mission scripts are in a database** (2026-12-08). The PC
+`MISSION.INI` (from the official installer: unzip it with `7z`, then
+`unshield x data1.cab`) goes in `config/mission.ini`, and
+`tools/mission_db.py` builds `config/mission.db` from it. Both files are
+gitignored, as copyrighted game data. Section 1 is Liberty City. Block
+positions convert to the block centre, `64*b + 32`; lines with x or y
+above 255 or z above 7 are already world units. Every job 1 arrow target
+matches `target_x/y` exactly: Jimmy's car `FUTURECAR 189`, the garage
+`DOOR 191`, the no-job phone-row `TARGET 137`, the follow-up phone
+`TELEPHONE 72`. So do the spawn and the docks crane. The `arrow_targets`
+view lists what each `ARROW`/`ARROWCAR` command points at.
+`--fxt config/english.fxt` decodes the brief texts into the `script`
+view. Booth jobs start at commands 100, 505, 1000 and 1500, success path
+first. Their arrow sequences (world units, pay in brackets; ✓ = matched
+in RAM):
+
+| booth | success-path targets |
+|---|---|
+| 1 | Jimmy's car (10720, 6240) ✓ [5,000] → garage (7328, 6688) ✓ [20,000] → subway phone (7008, 7776) ✓ [2,500, timed] → cab (4960, 13856) [5,000] → pick up Jimmy (8224, 9056) → garage (11104, 5088) [50,000] |
+| 2 | bike (3488, 2144) ✓ [5,000] → garage (7072, 544) [15,000] → phone (5216, 3616) [2,500, timed] → drop-off (6720, 2624) [50,000, timed] |
+| 3 | truck (10208, 8544) ✓ [5,000] → bomb drop (11744, 2272) ✓ → Tommy (7328, 2800) [50,000] → follow the lawyer (7584, 2656) and kill five men near (6080, 1700) [50,000] |
+| 4 | two cabs to the crane (864, 14112) ✓ [20,000] → phone (544, 11488) [2,500, timed] → kill a man near (2900, 2390) [50,000] |
+
+From command 2000 come taxi-driver jobs ("I got a new job for ya… otherwise
+get the hell outta my car"); what triggers them is not yet read (Skye: (12948, 8096) → hotel
+(13536, 12128) → (10336, 16224) → hotel [40,000]; then two men near
+(4540, 13088) → garage (3808, 15776) [30,000]).
+
 The map lives in `config/ram_map.json`; text addresses are in
 `gta1env/text.py`.
 
