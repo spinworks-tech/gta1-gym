@@ -23,7 +23,9 @@ import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_PATH = os.path.join(REPO, 'config', 'roadmap.npz')
+DEFAULT_GRID_PATH = os.path.join(REPO, 'config', 'nyc_grid.npz')
 CELL = 32.0
+BLOCK = 64.0   # one map block (tools/map_grid.py)
 WORLD = 16384.0
 
 
@@ -87,13 +89,20 @@ class Roadmap:
   EDGE_COST = float(os.environ.get('ROADMAP_EDGE', '1.5'))
   UNSEEN_MOVE = float(os.environ.get('ROADMAP_UNSEEN', '25'))
 
-  def __init__(self, counts, edges=None, min_count=1, close=True):
+  def __init__(self, counts, edges=None, min_count=1, close=True,
+               hard_edges=False):
     """Free cells: visited at least min_count times, then a 3x3
     morphological closing to fill one-cell gaps in thinly driven roads
     (without it the map from runs 3-5 is 33 components; closed it is 4,
-    and everything on job 1's route is in the largest)."""
+    and everything on job 1's route is in the largest).
+
+    hard_edges: a move with no edge is impossible, not just expensive
+    (for maps whose edges are known walls, see from_grid)."""
     self.counts = counts
     self.edges = edges
+    self.hard_edges = hard_edges
+    self.no_corner_cut = False   # set for walking maps (from_grid walk=True)
+    self.water = None            # cell mask of open water (from_grid)
     free = (counts >= min_count).astype(np.uint8)
     if close:
       import cv2
@@ -107,6 +116,97 @@ class Roadmap:
     import cv2
     self.clear = cv2.distanceTransform(
         (counts >= 2).astype(np.uint8), cv2.DIST_L2, 3)
+
+  # Pseudo visit counts per surface for from_grid, so the planner's
+  # WEIGHTS prefer roads (cost 1), then pavement (8), then grass (16).
+  GRID_COUNTS = {2: 20, 3: 2, 4: 1}   # road, pavement, field
+  # On foot: pavement first, roads only to cross (walking along the lanes
+  # got the player run over near (8323, 8758)). Field last: the railway
+  # at x ~7136 is field cubes, and walks along it were electrocuted.
+  GRID_COUNTS_WALK = {3: 20, 2: 2, 4: 1}   # pavement, road, field
+
+  @classmethod
+  def from_grid(cls, path=DEFAULT_GRID_PATH, walk=False, **kw):
+    """Road map from the game's own city map (tools/map_grid.py), covering
+    the whole city instead of where agents happened to drive.
+
+    A block is drivable at every level where a road, pavement or field
+    cube has open air above it, so a road under a bridge stays a road.
+    Neighbouring blocks connect when they share a drivable level, or when
+    either is a ramp there; anything else (a kerb onto a raised block, the
+    edge of the sunken railway at y ~7450) is a wall, and walls are hard."""
+    with np.load(path) as z:
+      cube_type, cube_map = z['cube_type'], z['cube_map']
+      rail = z['rail'] if 'rail' in z else np.zeros(cube_type.shape, bool)
+    nb_ = cube_type.shape[0]
+    # Railway field cubes are track, never a surface: the line at x ~7136
+    # is live, and the elevated one at x ~12000 took job 3's truck up onto
+    # it. An elevated track overhead leaves the street below open.
+    track = rail & (cube_type == 4)
+    open_above = np.ones_like(cube_type, bool)
+    open_above[:, :, 1:] = (cube_type[:, :, :-1] <= 0) | track[:, :, :-1]
+    node = np.isin(cube_type, (2, 3, 4)) & open_above & ~track   # [bx, by, level]
+    if walk:
+      # Nothing below ground (level 3) on foot: the sunken railway at
+      # x ~7136, y 7936-8192 has sloped sides the planner took as ramps,
+      # and its track is electrified (opening walks died there).
+      node[:, :, 4:] = False
+    ramp = node & (((cube_map >> 8) & 63) > 0)
+    best = np.zeros(cube_type.shape[:2], np.int32)         # block pseudo count
+    surface_counts = cls.GRID_COUNTS_WALK if walk else cls.GRID_COUNTS
+    for t, c in sorted(surface_counts.items(), key=lambda kv: kv[1]):
+      best = np.where((node & (cube_type == t)).any(-1), c, best)
+
+    def joined(ax, ay, bx, by):
+      if not (0 <= bx < nb_ and 0 <= by < nb_):
+        return False
+      na, nb = node[ax, ay], node[bx, by]
+      if not (na.any() and nb.any()):
+        return False
+      return bool((na & nb).any() or ramp[ax, ay].any() or ramp[bx, by].any())
+
+    k = int(BLOCK / CELL)                                  # cells per block
+    n = nb_ * k
+    counts = np.repeat(np.repeat(best, k, 0), k, 1)
+    if walk:
+      # Cells beside water cost as much as grass: walks steering from one
+      # cell to the next clipped a corner of the river at (9020, 7040).
+      water = np.repeat(np.repeat((cube_type == 1).any(-1) & (best == 0),
+                                  k, 0), k, 1)
+      near = np.zeros_like(water)
+      for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+          near |= np.roll(np.roll(water, dx, 0), dy, 1)
+      counts = np.where(near & (counts > 1), 1, counts)
+    edges = np.zeros((n, n, 8), np.int32)
+    block_ok = {}
+    for di, (dx, dy) in enumerate(DIRS):
+      ok = np.zeros((nb_, nb_), bool)
+      for ax in range(nb_):
+        for ay in range(nb_):
+          if best[ax, ay]:
+            ok[ax, ay] = joined(ax, ay, ax + dx, ay + dy)
+      block_ok[(dx, dy)] = ok
+    ci, cj = np.meshgrid(np.arange(n), np.arange(n), indexing='ij')
+    for di, (dx, dy) in enumerate(DIRS):
+      ti, tj = ci + dx, cj + dy
+      inside = (ti >= 0) & (ti < n) & (tj >= 0) & (tj < n)
+      bi, bj = ci // k, cj // k
+      ddx = np.clip(ti, 0, n - 1) // k - bi
+      ddy = np.clip(tj, 0, n - 1) // k - bj
+      same = (ddx == 0) & (ddy == 0)
+      cross = np.zeros_like(same)
+      for (bdx, bdy), ok in block_ok.items():
+        sel = (ddx == bdx) & (ddy == bdy)
+        cross |= sel & ok[bi, bj]
+      edges[:, :, di] = (inside & (counts > 0) & (same | cross)).astype(np.int32)
+    kw.setdefault('close', False)
+    kw.setdefault('hard_edges', True)
+    rm = cls(counts, edges, **kw)
+    rm.no_corner_cut = walk
+    rm.water = np.repeat(np.repeat((cube_type == 1).any(-1) & (best == 0),
+                                   k, 0), k, 1)
+    return rm
 
   @classmethod
   def load(cls, path=DEFAULT_PATH, **kw):
@@ -162,12 +262,69 @@ class Roadmap:
             best, bd = (i, j), d
     return best
 
+  def near_water(self, x, y, radius=96.0):
+    """Open water within `radius` world units (False without a grid)."""
+    if self.water is None:
+      return False
+    r = int(radius // CELL)
+    i, j = int(x // CELL), int(y // CELL)
+    n = self.water.shape[0]
+    return bool(self.water[max(0, i - r):min(n, i + r + 1),
+                           max(0, j - r):min(n, j + r + 1)].any())
+
+  def components(self):
+    """Label of each free cell's connected region under the edges (hard
+    edges only; -1 = not free). Cached."""
+    if getattr(self, '_labels', None) is not None:
+      return self._labels
+    n = self.free.shape[0]
+    lab = np.full((n, n), -1, np.int32)
+    cur = 0
+    for i0, j0 in zip(*np.nonzero(self.free)):
+      if lab[i0, j0] >= 0:
+        continue
+      stack = [(int(i0), int(j0))]
+      lab[i0, j0] = cur
+      while stack:
+        i, j = stack.pop()
+        for di, (dx, dy) in enumerate(DIRS):
+          if not self.edges[i, j, di]:
+            continue
+          a, b = i + dx, j + dy
+          if 0 <= a < n and 0 <= b < n and self.free[a, b] and lab[a, b] < 0:
+            lab[a, b] = cur
+            stack.append((a, b))
+      cur += 1
+    self._labels = lab
+    return lab
+
+  def nearest_reachable(self, frm, x, y, radius=32):
+    """Nearest free cell to a world point in the same region as cell
+    `frm`. A goal inside a closed garage or a walled yard snaps to the
+    nearest point the car can actually get to; the manager drives the
+    last leg to the goal itself."""
+    lab = self.components()
+    want = lab[frm]
+    cx, cy = self.cell(x, y)
+    n = lab.shape[0]
+    i0, i1 = max(cx - radius, 0), min(cx + radius + 1, n)
+    j0, j1 = max(cy - radius, 0), min(cy + radius + 1, n)
+    ii, jj = np.nonzero(lab[i0:i1, j0:j1] == want)
+    if not len(ii):
+      return None
+    d = (ii + i0 - cx) ** 2 + (jj + j0 - cy) ** 2
+    k = int(np.argmin(d))
+    return int(ii[k] + i0), int(jj[k] + j0)
+
   def plan(self, start, goal, step=96.0):
     """A* over free cells, 8-connected, cost weighted so well-travelled
     cells are preferred slightly. Returns world waypoints about `step`
     apart (the goal itself is appended), or None when unreachable."""
     s = self.nearest_free(*start)
-    g = self.nearest_free(*goal)
+    if self.hard_edges and s is not None:
+      g = self.nearest_reachable(s, *goal)
+    else:
+      g = self.nearest_free(*goal)
     if s is None or g is None:
       return None
     free = self.free
@@ -186,6 +343,10 @@ class Roadmap:
           nb = (c[0] + dx, c[1] + dy)
           if not (0 <= nb[0] < n and 0 <= nb[1] < n) or not free[nb]:
             continue
+          if dx and dy and self.no_corner_cut and not all(
+              free[m] and self.seen(c, m) and self.seen(m, nb)
+              for m in ((c[0] + dx, c[1]), (c[0], c[1] + dy))):
+            continue   # on foot: a diagonal past water drowned job 2's walks
           # Diagonal moves are allowed even between blocked cells: the
           # map is thin, and the driver has its own stuck recovery.
           # Cost follows how often cars were really there: cells the
@@ -197,6 +358,8 @@ class Roadmap:
                else self.WEIGHTS[2] if cnt else self.WEIGHTS[3])
           w *= 1.0 + self.EDGE_COST * max(0.0, 3.0 - float(self.clear[nb]))
           if not self.seen(c, nb):
+            if self.hard_edges:
+              continue
             w *= self.UNSEEN_MOVE
           nc = cost[c] + math.hypot(dx, dy) * w
           if nc < cost.get(nb, 1e18):
@@ -230,13 +393,15 @@ def main():
   p = sub.add_parser('plan')
   p.add_argument('xy', nargs=4, type=float)
   p.add_argument('--map', default=DEFAULT_PATH)
+  p.add_argument('--grid', nargs='?', const=DEFAULT_GRID_PATH, default=None,
+                 help='plan on the city map grid (tools/map_grid.py) instead')
   args = ap.parse_args()
   if args.cmd == 'build':
     grid, edges = build(args.replay)
     Roadmap(grid, edges).save(args.out)
     print(f'{int((grid >= 1).sum())} visited cells -> {args.out}')
   else:
-    rm = Roadmap.load(args.map)
+    rm = Roadmap.from_grid(args.grid) if args.grid else Roadmap.load(args.map)
     wps = rm.plan(tuple(args.xy[:2]), tuple(args.xy[2:]))
     if wps is None:
       print('unreachable')

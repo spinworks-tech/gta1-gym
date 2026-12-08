@@ -405,6 +405,141 @@ def test_teleport_check():
     check("maps without ctrl_x/y fall back to player_x/y", dead)
 
 
+def test_mission_db():
+    """tools/mission_db.py parses mission.ini syntax and converts units.
+
+    Synthetic lines in the file's format; no game data needed."""
+    import tempfile
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    from mission_db import build
+    print("mission db")
+    ini = """[1]
+
+Test City, 22, nyc.cmp, 0,
+100 1 1 1 1 0
+5 1 (105,119,4) PLAYER 4 256
+6 (864,14114,192) CRANE 1 512
+7 1(10,20,4) POWERUP 2 0 {no space before the bracket}
+8 (0,0,0) FUTURE 41 0
+-1
+10 ARROW 5 0 0 0 0
+11 MOBILE_BRIEF 0 0 0 0 1001
+-1[2]
+
+Other, 22, sanb.cmp, 0,
+100 1 1 1 1 0
+-1
+-1
+\x1a"""
+    with tempfile.TemporaryDirectory() as d:
+        con, counts = build(ini.splitlines(True), os.path.join(d, "m.db"))
+        check("both sections, incl. one glued to '-1'",
+              counts.get("mission") == 2)
+        check("nothing unparsed", counts.get("unparsed", 0) == 0)
+        row = con.execute("SELECT units, world_x, world_y FROM objects "
+                          "WHERE id=5").fetchone()
+        check("block position -> block centre in world units",
+              row == ("block", 6752.0, 7648.0))
+        row = con.execute("SELECT units, world_x, world_z FROM objects "
+                          "WHERE id=6").fetchone()
+        check("large coordinates are world units",
+              row == ("world", 864.0, 192.0))
+        check("placeholder (0,0,0) is unset", con.execute(
+            "SELECT units FROM objects WHERE id=8").fetchone() == ("unset",))
+        check("comment split off", con.execute(
+            "SELECT a1, comment FROM objects WHERE id=7").fetchone()
+            == (2, "no space before the bracket"))
+        check("arrow view joins its object", con.execute(
+            "SELECT type FROM arrow_targets").fetchone() == ("PLAYER",))
+        con.close()
+
+
+def _synthetic_cmp(columns, cubes):
+    """Bytes of a version-331 .cmp: columns[(x, y)] = cube ids highest
+    first (6 - h of them; others default to one ground cube 0); cubes =
+    list of type_map values, or (type_map, type_map_ext) pairs."""
+    import struct
+    col_data, offsets, cache = b"", {}, {}
+    def col(ids):
+        nonlocal col_data
+        key = tuple(ids)
+        if key not in cache:
+            cache[key] = len(col_data)
+            col_data += struct.pack(f"<H{len(ids)}H", 6 - len(ids), *ids)
+        return cache[key]
+    base = bytearray()
+    for y in range(256):
+        for x in range(256):
+            base += struct.pack("<I", col(columns.get((x, y), [0, 0, 0])))
+    blk = b"".join(struct.pack("<H6B", *(t if isinstance(t, tuple) else (t, 0)),
+                               0, 0, 0, 0, 0) for t in cubes)
+    head = struct.pack("<IBBHIIIII", 331, 1, 0, 0, 0, 0, len(col_data),
+                       len(blk), 0)
+    return head + bytes(base) + col_data + blk
+
+
+def test_map_grid():
+    """tools/map_grid.py decodes .cmp columns, and Roadmap.from_grid turns
+    them into a planner with walls between levels. Synthetic map."""
+    import tempfile
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    sys.path.insert(0, os.path.join(ROOT, "learning", "options"))
+    from map_grid import read_cmp, ROAD, PAVEMENT, BUILDING, AIR, FIELD
+    from roadmap import Roadmap
+    print("map grid")
+    t = lambda ty, d=0, slope=0: (ty << 4) | d | (slope << 8)
+    # cubes: 0 air, 1 road east, 2 building, 3 road that is a ramp,
+    # 4 railway track (a field cube with type_map_ext bit 7)
+    cubes = [t(AIR), t(ROAD, 8), t(BUILDING), t(ROAD, 8, 1), (t(FIELD), 0x80)]
+    ROAD3, ROAD2, RAMP2 = [1, 0, 0], [1, 0, 0, 0], [3, 0, 0, 0]  # h=3 / h=2
+    RAIL3 = [4, 0, 0]                    # track at street level
+    UNDER_RAIL = [4, 1, 0, 0]            # elevated track over a road (h=2)
+    HOUSE = [2, 2, 2, 2]                                         # h=2
+
+    def world(bx, by):
+        return (bx * 64 + 32, by * 64 + 32)
+
+    def grid_for(detour):
+        """Road y=5 from x=10 to 19 at level 3, a house across it at x=15,
+        and a detour row y=6 over x=14-16 built from `detour` columns."""
+        cols = {(x, 5): ROAD3 for x in range(10, 20)}
+        cols[(15, 5)] = HOUSE
+        for x, c in zip(range(14, 17), detour):
+            cols[(x, 6)] = c
+        return read_cmp(_synthetic_cmp(cols, cubes))
+
+    with tempfile.TemporaryDirectory() as d:
+        def planner(grid):
+            path = os.path.join(d, "g.npz")
+            np.savez_compressed(path, **grid)
+            return Roadmap.from_grid(path)
+
+        g = grid_for([ROAD3] * 3)
+        check("road surface and lane bits",
+              g["surface"][11, 5] == ROAD and g["dirs"][11, 5] == 8)
+        check("house is the surface, at level 2",
+              g["surface"][15, 5] == BUILDING and g["level"][15, 5] == 2)
+        check("empty column has no surface", g["level"][0, 0] == -1)
+        a, b = world(12, 5), world(18, 5)
+        w = planner(g).plan(a, b)
+        check("detour at the same level is taken",
+              w is not None and any(p[1] > 6 * 64 for p in w))
+        rm = planner(grid_for([ROAD2] * 3))
+        w = rm.plan(a, b)
+        check("detour one level up is a wall",
+              w is None or all(p[0] < 15 * 64 for p in w[:-1]))
+        w = planner(grid_for([RAMP2, ROAD2, RAMP2])).plan(a, b)
+        check("ramps join the levels",
+              w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
+        check("railway bit decoded", grid_for([RAIL3] * 3)["rail"][14, 6, 3])
+        w = planner(grid_for([RAIL3] * 3)).plan(a, b)
+        check("railway track is a wall",
+              w is None or all(p[0] < 15 * 64 for p in w[:-1]))
+        w = planner(grid_for([UNDER_RAIL] * 3)).plan(a, b)
+        check("road under an elevated track is open",
+              w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
+
+
 def test_options():
     """learning/options: option mechanics that need no emulator."""
     print("\n== options (scripted manager) ==")
@@ -648,6 +783,8 @@ if __name__ == "__main__":
     test_boot_states()
     test_reward_reweighting()
     test_teleport_check()
+    test_mission_db()
+    test_map_grid()
     test_scanner()
     test_options()
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")

@@ -17,7 +17,7 @@ import math
 
 from gta1env.ram import JOB_PAY as PAY, job_paid
 from options import (COAST, IN_CAR, ON_FOOT, DriveTo, EnterCar, ExitCar,
-                     Wait, WalkTo, dist, read)
+                     Wait, WalkTo, dist, face_angle, read)
 from roadmap import Roadmap
 
 ROW_MID = (7935.0, 8736.0)       # see embodied/envs/gta1.py
@@ -33,6 +33,16 @@ BOOTHS = [(7855 - 12.0, 8722 + 12.0), (7919 - 12.0, 8722 + 12.0),
 # first point slows the car before the turn, the second squares it up
 # (the door stays shut for a car 36 degrees off west), the third is inside.
 APPROACH = {(7328.0, 6688.0): ((7600.0, 6840.0), (7500.0, 6702.0), (7328.0, 6692.0))}
+BOOTH_SET = set(BOOTHS)
+# The opening walk comes from the west. Along the booths' own pavement
+# row (y ~8736) it answers the first booth it passes: a booth answers
+# within ~35 units in x, down to y ~8755. A pinned booth is reached along
+# y 8850 from a point west of the row, then straight up, and the two
+# approach points are walked to tightly (a 24-unit radius cut corners
+# onto booth 1 at y 8816).
+BOOTH_BELOW = 8850.0             # not a cell centre (16 mod 32): tests below key on it
+BOOTH_ENTRY = (7760.0, BOOTH_BELOW)
+BOOTH_VIA_RADIUS = 12.0
 STRICT_RADIUS = 36.0         # approach points are driven to, not passed
 TAKE_MIN = 500.0             # on foot further than this from the goal: take a car
 TAKE_RANGE = 300.0           # ... if one is standing this close
@@ -46,13 +56,47 @@ REACHED = 56.0               # a waypoint this close is behind us
 WALK_LOOKAHEAD = 48.0
 LEG_BUDGET = 300
 WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entry
+# Just boarded the vehicle the arrow points at: drive this far ahead
+# while the arrow catches up instead of parking. Job 2's bike, parked
+# for the wait among the Angels, was lost 28 steps in (the arrow left
+# it at ~33), and the player killed while trying to get back on.
+# At full speed: rolling at 3 units per step let the Angels catch up
+# (4 of 8 died). If it arrives before the arrow moves, the usual wait
+# and exit follow; getting out at once lost job 1 deliveries.
+PULL_AWAY = 200.0
+# Job 3's truck carries a bomb ("Head to South No Law Precinct. The bomb
+# will arm when you get there."; "Take it easy with vehicles packed with
+# explosives. Too many bumps and they blow!"). Once a message mentions
+# it, drive slowly and steer round the cars ahead for the rest of the
+# episode.
+# Near the arrow's vehicle and near water, a player on its passenger side
+# walks to its driver's door before entering. Job 3's truck faces north
+# with its door on the west; the player came at it from the east, over a
+# strip of pavement by the water at x ~10304, and was pushed in (4 of 8
+# drowned there). Only by water: circling Jimmy's car to its door shoved
+# it to face a wall, and the drive stalled (job 1 accepted 76 -> 73/80).
+DOOR_NEAR = 120.0
+DOOR_OFFSET = 40.0
+DOOR_RADIUS = 12.0
+# "Move ya sorry ass, before she blows!": get out and run. Players who
+# stood by the truck died in the blast (3 of 3).
+FLEE_WORDS = ('she blows',)
+FLEE_DIST = 300.0
+FLEE_STEPS = 200
+CAREFUL_WORDS = ('bomb', 'explosives')
+CAREFUL_SPEED = 8.0
 
 
 class ScriptedManager:
 
   def __init__(self, roadmap=None, ram=None, take_cars=True, police=True,
-               worker=None, shield=False):
+               worker=None, shield=False, booth=0, walkmap=None):
+    self.booth = booth       # which park phone to answer (0 = job 1, west)
     self.roadmap = roadmap or Roadmap.load()
+    self.careful = False
+    self.door_ok, self.door_walk, self.bomb = True, False, None
+    self.t = self.t_bomb_at = 0
+    self.walkmap = walkmap or self.roadmap
     self.police = police     # drive_to follows police cars (needs ram)
     # worker: a drive_policy.DrivePolicy that drives the road-waypoint
     # legs (issue #8). The final leg and the garage approach stay scripted.
@@ -75,11 +119,19 @@ class ScriptedManager:
     self.reached = False     # final goal reached in a vehicle, no pay
     self.waited = False
     self.exited = False
+    self.boarded = False     # entered the arrow's own vehicle, arrow not moved yet
+    self.pulled = False      # pulled away from the boarding spot for this goal
     self.still = {}          # car slot -> (x, y, steps it has not moved)
     self.banned = set()      # slots that could not be entered
     self.taking = None       # slot enter_car is going for
     self.taken = False       # in a car that is not the job's
     self.cars_taken = 0
+    self.careful = False     # carrying a bomb: slow, steer round cars
+    self.door_ok = True      # walking to a vehicle's door has not failed
+    self.door_walk = False
+    self.bomb = None         # where the armed bomb is, once it is
+    self.t = 0
+    self.t_bomb_at = 0
 
   def _watch_cars(self, st):
     for k, x, y, _ in st['cars']:
@@ -120,14 +172,13 @@ class ScriptedManager:
     approach = APPROACH.get(tuple(self.final))
     return approach[-1] if approach else self.final
 
-  @staticmethod
-  def goal_of(st):
-    """The arrow target, or job 1's booth while it cycles over the row.
-    Each booth is a different job (the third one's first target is at
-    (864, 14112)); this manager is judged on job 1, the west booth."""
+  def goal_of(self, st):
+    """The arrow target, or the chosen booth while it cycles over the row.
+    Each booth is a different job (the fourth one's first target is at
+    (864, 14112)); booth 0 (west) is job 1."""
     t = st['target']
     if math.hypot(t[0] - ROW_MID[0], t[1] - ROW_MID[1]) < ROW_RADIUS:
-      return BOOTHS[0]
+      return BOOTHS[self.booth]
     return t
 
   def outcome(self, st, dead):
@@ -147,7 +198,7 @@ class ScriptedManager:
     if self.final is None or dist(st, goal) > 0 and math.hypot(
         goal[0] - self.final[0], goal[1] - self.final[1]) > GOAL_MATCH:
       self.plan, self.reached, self.waited = [], False, False
-      self.exited = False
+      self.exited = self.boarded = self.pulled = False
     self.final = goal
     if st['mode'] == IN_CAR and self.reached and self.taken and not self.exited:
       self.exited = True       # a taken car: its job was the trip
@@ -157,6 +208,16 @@ class ScriptedManager:
       # wants us on foot (e.g. the target is another car). Wait first: the
       # target lags a ctrl_mode flip by a few steps, and the door of a
       # garage takes time to open.
+      if self.boarded and not self.pulled:
+        # The arrow is on the vehicle we sit in: roll on until it moves
+        # on (which preempts this option) rather than sit still.
+        self.pulled = True
+        a = face_angle(st['heading'])
+        ahead = (st['x'] + PULL_AWAY * math.cos(a),
+                 st['y'] + PULL_AWAY * math.sin(a))
+        return DriveTo(ahead, radius=48.0, budget=WAIT_STEPS,
+                       slow_radius=0.0, police=self.police,
+                       max_speed=CAREFUL_SPEED if self.careful else None)
       if not self.waited:
         self.waited = True
         return Wait(budget=WAIT_STEPS)
@@ -168,10 +229,31 @@ class ScriptedManager:
       return self._drive(self.final_goal(), radius=8.0, budget=LEG_BUDGET,
                          slow_radius=200.0, patient=200.0)
     if st['mode'] == ON_FOOT:
-      self.taken = False
+      self.taken = self.boarded = False
       self.taking = None
       at_phones = math.hypot(goal[0] - ROW_MID[0], goal[1] - ROW_MID[1]) < ROW_RADIUS
-      if not st['no_job'] and not at_phones and dist(st, goal) <= 48.0:
+      if self.bomb is not None and st['t_bomb'] < FLEE_STEPS and dist(
+          st, self.bomb) < FLEE_DIST:
+        # The bomb is armed: run straight away from it first.
+        dx, dy = st['x'] - self.bomb[0], st['y'] - self.bomb[1]
+        d = math.hypot(dx, dy) or 1.0
+        away = (self.bomb[0] + FLEE_DIST * 1.2 * dx / d,
+                self.bomb[1] + FLEE_DIST * 1.2 * dy / d)
+        self.plan = []
+        return WalkTo(away, radius=40.0, budget=60)
+      door = None
+      if not st['no_job'] and not at_phones and dist(st, goal) <= DOOR_NEAR:
+        if self.door_ok and self.walkmap.near_water(st['x'], st['y']):
+          door = self._door(st, goal)
+      if door is not None and dist(st, door) > DOOR_RADIUS:
+        # The arrow's vehicle: walk to its driver's door, not its middle
+        # (walking at job 3's truck slid the player round it into the
+        # water). A failed walk falls back to entering from where we are.
+        self.plan = []
+        self.door_walk = True
+        return WalkTo(door, radius=DOOR_RADIUS, budget=150)
+      if not st['no_job'] and not at_phones and (
+          dist(st, goal) <= 48.0 or door is not None):
         self.plan = []
         return EnterCar(goal)
       if self.take_cars and dist(st, goal) > TAKE_MIN:
@@ -184,12 +266,19 @@ class ScriptedManager:
           return EnterCar(xy, budget=int(d / 1.5) + 120)
       # Walk along the roads too: buildings block straight lines.
       if not self.plan or self.plan[-1] != goal:
-        self.plan = (self.roadmap.plan((st['x'], st['y']), goal) or []) + [goal]
-      while len(self.plan) > 1 and dist(st, self.plan[0]) < WALK_LOOKAHEAD:
+        vias = []
+        if st['no_job'] and tuple(goal) in BOOTH_SET and self.booth:
+          vias = [BOOTH_ENTRY, (goal[0], BOOTH_BELOW)]
+        first = vias[0] if vias else goal
+        self.plan = (self.walkmap.plan((st['x'], st['y']), first) or []) + vias + [goal]
+      while (len(self.plan) > 1 and dist(st, self.plan[0]) < WALK_LOOKAHEAD
+             and not (st['no_job'] and self.plan[0][1] == BOOTH_BELOW)):
         self.plan.pop(0)
       last = len(self.plan) == 1
+      via = st['no_job'] and self.plan[0][1] == BOOTH_BELOW
       return WalkTo(self.plan[0], radius=(10.0 if st['no_job'] else 40.0)
-                    if last else 24.0, budget=400 if not last else 1500)
+                    if last else BOOTH_VIA_RADIUS if via else 24.0,
+                    budget=400 if not last else 1500)
     # In a vehicle: plan road waypoints to the target once, then follow.
     self.taken = self._wrong_car(st, goal) or (self.taken and bool(st['no_job']))
     approach = APPROACH.get(tuple(goal))
@@ -198,6 +287,14 @@ class ScriptedManager:
       via = approach[0] if approach else goal
       wps = self.roadmap.plan((st['x'], st['y']), via) or [via]
       self.plan = wps + list(approach[1:] if approach else [])
+      if approach and self.roadmap.hard_edges:
+        # A route that already runs along the door's row from beyond the
+        # squaring point needs no detour to the via point and back.
+        sq = approach[1]
+        direct = self.roadmap.plan((st['x'], st['y']), sq) or []
+        if len(direct) >= 3 and all(abs(w[1] - sq[1]) < 64 and w[0] > sq[0]
+                                    for w in direct[-3:-1]):
+          self.plan = direct + list(approach[2:])
     # Skip waypoints already near or behind us: aim at the first one
     # beyond LOOKAHEAD (the last one is always kept). Approach points are
     # not skipped: each is driven to, slowly.
@@ -228,7 +325,25 @@ class ScriptedManager:
                        slow_radius=200.0 if last else 0.0,
                        patient=160.0 if last else 0.0)
 
+  def _door(self, st, goal):
+    """A point DOOR_OFFSET units off the driver's (left) side of the
+    vehicle standing at goal; None when no car slot is there, or when the
+    player is already on that side (hovering at a door beside Jimmy's car
+    shoved it round to face a wall, 7 of 80 accepted starts lost)."""
+    for _, x, y, h in st['cars']:
+      if abs(x - goal[0]) + abs(y - goal[1]) < 24.0:
+        a = face_angle(h) - math.pi / 2
+        lx, ly = math.cos(a), math.sin(a)
+        if (st['x'] - x) * lx + (st['y'] - y) * ly > 0.0:
+          return None   # already on the door side: enter as before
+        return (x + DOOR_OFFSET * lx, y + DOOR_OFFSET * ly)
+    return None
+
   def _drive(self, goal, **kw):
+    if self.careful:
+      kw.setdefault('max_speed', CAREFUL_SPEED)
+      kw.setdefault('avoid', True)
+      return DriveTo(goal, police=self.police, **kw)
     if (self.worker is not None and kw.get('passable', True)
         and kw.get('slow_radius', 200.0) == 0.0 and not kw.get('patient')):
       from drive_policy import LearnedDriveTo
@@ -246,6 +361,17 @@ class ScriptedManager:
 
   def act(self, info):
     st = read(info, self.ram)
+    self.t += 1
+    if any(w in st['message'].lower() for w in CAREFUL_WORDS):
+      self.careful = True
+    if self.bomb is None and any(w in st['message'].lower() for w in FLEE_WORDS):
+      self.bomb, self.t_bomb_at = (st['x'], st['y']), self.t
+      if self.option is not None:
+        self.option = None       # drop whatever runs: get out and go
+        if st['mode'] == IN_CAR:
+          self.option = ExitCar()
+          self.option.start(st)
+    st['t_bomb'] = self.t - self.t_bomb_at
     self._watch_cars(st)
     if self.option is not None:
       a, status = self.option.step(st)
@@ -257,6 +383,13 @@ class ScriptedManager:
         self.prev = st
         return a
       self.log.append((self.option.name, self.option.goal, status, self.option.t))
+      if (self.option.name == 'enter_car' and status == 'success'
+          and self.taking is None):
+        self.boarded = True
+      if self.option.name == 'walk_to' and self.door_walk:
+        self.door_walk = False
+        if status == 'fail':
+          self.door_ok = False   # the door side is blocked: enter as before
       if self.option.name == 'enter_car' and self.taking is not None:
         if status == 'success':
           self.taken = True

@@ -86,6 +86,47 @@ subtract the `0x80000000` base.
 Coordinates are 16.16 fixed point: `world = raw * 1.52587890625e-05`.
 Observed play sits around x 5000–9000, y 7000–11000.
 
+**Map blocks are 64 world units** (checked 2026-12-08), on the same axes
+with no offset: `block = world // 64`, x 0–255 from the left, y 0–255
+from the top. This is the grid PC `mission.ini` files use, `(x,y,z)`
+with z 0–5. The evidence is the PARK demo at
+projectcerbera.com/gta/1/tutorials/park, which rewrites job 1 on
+`nyc.cmp`. Its garage `DOOR` at block (114,104) is Dulli's garage (the
+car stops at x ≈ 7393, y 6690–6730, just east of block 114), and its
+`PLAYER` at (105,119) is the spawn near (6816, 7643). The site's "128
+pixels per cube" is in editor pixels, not RAM units. A PC copy of the
+game's `mission.ini` would therefore give phone and job-target
+positions directly. Whether the PS1 scripts are identical is unchecked:
+verify each position against `target_x/y`.
+
+**The mission scripts are in a database** (2026-12-08). The PC
+`MISSION.INI` (from the official installer: unzip it with `7z`, then
+`unshield x data1.cab`) goes in `config/mission.ini`, and
+`tools/mission_db.py` builds `config/mission.db` from it. Both files are
+gitignored, as copyrighted game data. Section 1 is Liberty City. Block
+positions convert to the block centre, `64*b + 32`; lines with x or y
+above 255 or z above 7 are already world units. Every job 1 arrow target
+matches `target_x/y` exactly: Jimmy's car `FUTURECAR 189`, the garage
+`DOOR 191`, the no-job phone-row `TARGET 137`, the follow-up phone
+`TELEPHONE 72`. So do the spawn and the docks crane. The `arrow_targets`
+view lists what each `ARROW`/`ARROWCAR` command points at.
+`--fxt config/english.fxt` decodes the brief texts into the `script`
+view. Booth jobs start at commands 100, 505, 1000 and 1500, success path
+first. Their arrow sequences (world units, pay in brackets; ✓ = matched
+in RAM):
+
+| booth | success-path targets |
+|---|---|
+| 1 | Jimmy's car (10720, 6240) ✓ [5,000] → garage (7328, 6688) ✓ [20,000] → subway phone (7008, 7776) ✓ [2,500, timed] → cab (4960, 13856) [5,000] → pick up Jimmy (8224, 9056) → garage (11104, 5088) [50,000] |
+| 2 | bike (3488, 2144) ✓ [5,000] → garage (7072, 544) [15,000] → phone (5216, 3616) [2,500, timed] → drop-off (6720, 2624) [50,000, timed] |
+| 3 | truck (10208, 8544) ✓ [5,000] → bomb drop (11744, 2272) ✓ → Tommy (7328, 2800) [50,000] → follow the lawyer (7584, 2656) and kill five men near (6080, 1700) [50,000] |
+| 4 | two cabs to the crane (864, 14112) ✓ [20,000] → phone (544, 11488) [2,500, timed] → kill a man near (2900, 2390) [50,000] |
+
+From command 2000 come taxi-driver jobs ("I got a new job for ya… otherwise
+get the hell outta my car"); what triggers them is not yet read (Skye: (12948, 8096) → hotel
+(13536, 12128) → (10336, 16224) → hotel [40,000]; then two men near
+(4540, 13088) → garage (3808, 15776) [30,000]).
+
 The map lives in `config/ram_map.json`; text addresses are in
 `gta1env/text.py`.
 
@@ -213,8 +254,9 @@ should not pay the jump.
   stop; throttle against the motion ~6.
 - Position updates are uneven (15, 31, 16 units on successive steps at
   steady speed): average speed over 3 steps.
-- Each park phone is a different job; job 1 is the west booth. The
-  third booth's first target is at (864, 14112).
+- Each park phone is a different job; job 1 is the west booth. First
+  targets: booth 2 a bike at (3488, 2144), booth 3 a truck at (10208,
+  8544), booth 4 the docks crane at (864, 14112), over water.
 - Ramming the job's car moves it, and the arrow follows it.
 - For a few steps after a job is accepted the arrow still points at the
   booth; pressing `enter_exit` there gets into any car standing by.
@@ -225,10 +267,14 @@ should not pay the jump.
 - The garage door opens ~80 steps after a car stops at it (x ~7393,
   y 6690-6730); arriving at y 6665 or 6760 wedges on the frame.
 - Walking into a stopped car (it honks and waits) pins the player.
-- Rows y 7424-7456 between the east-west roads at y 7360 and y 7520 are
-  a wall (x 7392-7744): the stall point of Dreamer run 3's best episode
-  (862 units) and of the first scripted drives. The way round is east
-  via x ~8000.
+- Rows y 7424-7456 (x 7392-7744) are a wall: the stall point of Dreamer
+  run 3's best episode (862 units) and of the first scripted drives. The
+  city map says why: the road is block row 114 (y 7296-7360), row 116
+  (y 7424-7488) is the sunken railway trench, and rows 115/117 are
+  pavement. The way round is east via x ~8000.
+- **The railway is field cubes in the city map**, told apart from grass
+  only by `type_map_ext` bit 7: at x 7104-7168 it runs at street level from y ~7552 and sunken
+  from y 7936. Its track is live; walks along it die at (7160, 7920).
 
 ### Still unknown
 
@@ -330,6 +376,8 @@ learning/     one folder per run that was actually executed, with its
               config, result and failure modes
 learning/options/  options with RAM termination + scripted manager
               (options.py, roadmap.py, manager.py, run_scripted.py)
+config/nyc_grid.npz  the city map from nyc.cmp (tools/map_grid.py),
+              the planner behind run_scripted.py --grid
 config/roadmap.npz  32-unit grid of in-vehicle positions from the Dreamer
               replay buffers; A* waypoints for the manager
 docs/         ram-writes.md
@@ -400,6 +448,27 @@ speeds. With v3's police rule as a shield (`run_scripted.py --worker ...
 --shield`) it ties v3: 288/320 (p = 0.26), wanted in 21 episodes against 25.
 More route time on the patrol car and a 3× wanted penalty made it worse
 (run 2). Details in `learning/options/README.md`.
+
+**Jobs 2-4 probed (2026-12-08):** none can be finished with what
+exists now. All their targets lie off the road map (it covers x
+4,544-9,120, y 6,464-12,128). Job 2's bike trips job 1's "get out at
+the target" rule, job 3 needs a drive to (11744, 2272) and then a bomb,
+and job 4's arrow points at the drop-off, not the cabs. Details:
+`learning/options/README.md` "Probe: jobs 2-4".
+
+**City map planner (2026-12-08):** `tools/map_grid.py` decodes the PC
+`NYC.CMP` (gitignored `config/nyc.cmp` -> `config/nyc_grid.npz`), and
+`run_scripted.py --grid` plans on it: road-first for driving, pavement
+then road then field (never below ground) on foot. Job 1, 40 sticky
+episodes x 4 starts x seeds 1000/3000: 304/320 vs v3's 295/320 (p =
+0.20), opening 71/80 vs 61/80 (p = 0.06), and 25-45% fewer steps at
+every start. It covers the whole city, so jobs 2-4 are plannable.
+Details: `learning/options/README.md` "Result: city map planner".
+Jobs 2-3 on it: job 2 delivers 8/8 from the bike to Diego's; job 3's
+bomb truck (drive slowly, run when it arms) blows the precinct in 4/8
+from the truck, then the wanted level ends the run before Tommy. Railway
+cubes carry `type_map_ext` bit 7 and are never planned over. Details:
+`learning/options/README.md` "Jobs 2-3 on the city map".
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),

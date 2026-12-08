@@ -35,6 +35,8 @@ def run_episode(env, mgr, length, trace=None):
   job0 = not info.get('no_job', 1)
   min_goal = float('inf')
   wanted = 0
+  msgs = []                # (step, channel, text) as each new message appears
+  last_msg = {'message': '', 'centre_message': ''}
   while True:
     a = mgr.act(info)
     obs, _, dead, trunc, info = env.step(a)
@@ -49,6 +51,13 @@ def run_episode(env, mgr, length, trace=None):
     st = mgr.prev
     g = mgr.goal_of(st)
     min_goal = min(min_goal, math.hypot(g[0] - st['x'], g[1] - st['y']))
+    new = {}
+    for ch in ('message', 'centre_message'):
+      m = info.get(ch, '') or ''
+      if m and m != last_msg[ch]:
+        new[ch] = m
+        msgs.append((n, ch, m))
+      last_msg[ch] = m
     if trace is not None:
       opt = mgr.option
       trace.write(json.dumps(dict(
@@ -56,7 +65,9 @@ def run_episode(env, mgr, length, trace=None):
           opt=opt and opt.name,
           goal=opt and opt.goal and tuple(round(v) for v in opt.goal),
           h=round(st['heading']), rel=round(rel_angle(st, opt.goal), 2) if opt and opt.goal else None,
-          score=st['score'], plan=len(mgr.plan), w=st['wanted'])) + '\n')
+          score=st['score'], plan=len(mgr.plan), w=st['wanted'],
+          tgt=tuple(round(v) for v in st['target']), stage=st['stage'],
+          no_job=st['no_job'], **new)) + '\n')
     out = mgr.outcome(read_state(info), dead)
     if out:
       end = out
@@ -74,7 +85,7 @@ def run_episode(env, mgr, length, trace=None):
       in_vehicle_frac=round(car / max(n, 1), 4), learned_frac=round(learned / max(n, 1), 4),
       end=end, legs=legs,
       max_wanted=wanted, cars_taken=mgr.cars_taken, end_pos=(round(mgr.prev['x']), round(mgr.prev['y'])),
-      end_mode=mgr.prev['mode'])
+      end_mode=mgr.prev['mode'], messages=msgs)
 
 
 def read_state(info):
@@ -82,7 +93,8 @@ def read_state(info):
 
 
 def _worker(job):
-  start, seed, episodes, out, length, trace, sticky, cars, police, worker, greedy, shield = job
+  (start, seed, episodes, out, length, trace, sticky, cars, police, worker,
+   greedy, shield, booth, grid) = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -96,8 +108,14 @@ def _worker(job):
   if worker:
     from drive_policy import DrivePolicy
     policy = DrivePolicy(worker, seed=seed, greedy=greedy)
-  mgr = ScriptedManager(ram=env.ram if cars else None, take_cars=cars > 1,
-                        police=police, worker=policy, shield=shield)
+  roadmap = walkmap = None
+  if grid:
+    from roadmap import Roadmap
+    roadmap = Roadmap.from_grid(grid)
+    walkmap = Roadmap.from_grid(grid, walk=True)
+  mgr = ScriptedManager(roadmap=roadmap, walkmap=walkmap, ram=env.ram if cars else None,
+                        take_cars=cars > 1, police=police, worker=policy,
+                        shield=shield, booth=booth)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -135,6 +153,13 @@ def main():
                   help='the v3 police rule overrides --worker behind a police car')
   ap.add_argument('--greedy', action='store_true',
                   help='argmax actions from --worker (default: sampled, seeded)')
+  ap.add_argument('--booth', type=int, default=0, choices=range(4),
+                  help='park phone to answer from the opening, west to east; '
+                  '0 is job 1')
+  ap.add_argument('--grid', nargs='?', default=None,
+                  const='config/nyc_grid.npz',
+                  help='plan on the city map grid from tools/map_grid.py '
+                  'instead of config/roadmap.npz')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
@@ -142,7 +167,8 @@ def main():
          for i in range(args.procs)]
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
            args.length, args.trace, args.sticky, args.cars, args.police,
-           args.worker and os.path.abspath(args.worker), args.greedy, args.shield)
+           args.worker and os.path.abspath(args.worker), args.greedy, args.shield,
+           args.booth, args.grid and os.path.abspath(args.grid))
           for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])
