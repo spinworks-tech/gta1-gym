@@ -69,10 +69,12 @@ PULL_AWAY = 200.0
 # explosives. Too many bumps and they blow!"). Once a message mentions
 # it, drive slowly and steer round the cars ahead for the rest of the
 # episode.
-# Near the arrow's vehicle, walk to its driver's door before entering.
-# Job 3's truck faces north with its door on the west; the player came at
-# it from the east, over a strip of pavement by the water at x ~10304,
-# and was pushed in (4 of 8 drowned there).
+# Near the arrow's vehicle and near water, a player on its passenger side
+# walks to its driver's door before entering. Job 3's truck faces north
+# with its door on the west; the player came at it from the east, over a
+# strip of pavement by the water at x ~10304, and was pushed in (4 of 8
+# drowned there). Only by water: circling Jimmy's car to its door shoved
+# it to face a wall, and the drive stalled (job 1 accepted 76 -> 73/80).
 DOOR_NEAR = 120.0
 DOOR_OFFSET = 40.0
 DOOR_RADIUS = 12.0
@@ -241,7 +243,8 @@ class ScriptedManager:
         return WalkTo(away, radius=40.0, budget=60)
       door = None
       if not st['no_job'] and not at_phones and dist(st, goal) <= DOOR_NEAR:
-        door = self._door(st, goal) if self.door_ok else None
+        if self.door_ok and self.walkmap.near_water(st['x'], st['y']):
+          door = self._door(st, goal)
       if door is not None and dist(st, door) > DOOR_RADIUS:
         # The arrow's vehicle: walk to its driver's door, not its middle
         # (walking at job 3's truck slid the player round it into the

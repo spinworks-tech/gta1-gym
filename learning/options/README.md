@@ -90,9 +90,11 @@ stateDiagram-v2
 - **Boarding from the far side.** Job 3's truck faces north, door on
   the west, and the player came from the east over a strip of pavement
   by the water and drowned (4 of 8). Within 120 units of the arrow's
-  vehicle, a player on the passenger side first walks to a point 40
-  units off the driver's door. Not on the door side: hovering at Jimmy's
-  car's door shoved it to face a wall (job 1 accepted 76/80 -> 72/80).
+  vehicle and 96 of open water, a player on the passenger side first
+  walks to a point 40 units off the driver's door. Only by water:
+  circling Jimmy's car to its door shoved it to face north, and the drive
+  stalled at (10784, 6000-6090) (job 1 accepted 76/80 -> 72-73/80).
+  Water-gated, job 1 is back to 304/320, identical to before.
 
 Results:
 
@@ -100,7 +102,7 @@ Results:
 |---|---|---|
 | job 2 from the bike | 0/8 delivered, wedged off the map | **8/8 paid at Diego's** (+15,000) |
 | job 2 from the opening | stuck at the first wall | right booth, then the ~9,000-unit walk to the bike times out at (9900, 3080): needs a car |
-| job 3 from the truck | wedged ~900 units in | 8/8 board and arm the bomb at the precinct, 4/8 see it blow ("Makin' bacon!"); then wanted, killed or arrested before Tommy (7328, 2800) |
+| job 3 from the truck | wedged ~900 units in | board and reach the precinct; the bomb arms in 6-8/8 and blows ("Makin' bacon!") in 2-4/8 over three runs; then wanted, killed or arrested before Tommy (7328, 2800) |
 | job 3 from the opening | stuck at the first wall | about half board the truck; 2/8 armed the bomb |
 
 Next: a car for job 2's long walk, and getting away from the police

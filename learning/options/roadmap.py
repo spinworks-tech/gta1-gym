@@ -102,6 +102,7 @@ class Roadmap:
     self.edges = edges
     self.hard_edges = hard_edges
     self.no_corner_cut = False   # set for walking maps (from_grid walk=True)
+    self.water = None            # cell mask of open water (from_grid)
     free = (counts >= min_count).astype(np.uint8)
     if close:
       import cv2
@@ -203,6 +204,8 @@ class Roadmap:
     kw.setdefault('hard_edges', True)
     rm = cls(counts, edges, **kw)
     rm.no_corner_cut = walk
+    rm.water = np.repeat(np.repeat((cube_type == 1).any(-1) & (best == 0),
+                                   k, 0), k, 1)
     return rm
 
   @classmethod
@@ -258,6 +261,16 @@ class Roadmap:
           if d < bd:
             best, bd = (i, j), d
     return best
+
+  def near_water(self, x, y, radius=96.0):
+    """Open water within `radius` world units (False without a grid)."""
+    if self.water is None:
+      return False
+    r = int(radius // CELL)
+    i, j = int(x // CELL), int(y // CELL)
+    n = self.water.shape[0]
+    return bool(self.water[max(0, i - r):min(n, i + r + 1),
+                           max(0, j - r):min(n, j + r + 1)].any())
 
   def components(self):
     """Label of each free cell's connected region under the edges (hard
