@@ -63,6 +63,60 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Probe: jobs 2-4 (2026-12-08, `runs/options/jobs/`, `runs/options/jobs_at/`)
+
+**None of jobs 2-4 can be finished with what exists now. The road map
+covers only job 1's area (x 4,544-9,120, y 6,464-12,128), and every
+target in jobs 2-4 lies outside it.** `Roadmap.plan` returns `None`,
+so `walk_to` and `drive_to` head straight at the target and wedge on
+the first wall.
+
+From the opening (`run_scripted.py --booth 1|2|3`, 8 sticky episodes
+each), every booth's phone is answered (steps 809-1,539), then 24 of 24
+episodes time out with score 0, each job stuck at one wall for the last
+~3,000 steps. Booth 0 (job 1) still delivered 4 of 4.
+
+To see the later phases, `probe_jobs.py` answers the phone, writes the
+player 40 units from the job's first target (a diagnostic RAM write, see
+`docs/ram-writes.md`) and saves `config/mission_states/job{2,3,4}_at_target.state`.
+The manager then ran 4 traced episodes from each:
+
+| job (booth x) | brief | phases seen | what stops it |
+|---|---|---|---|
+| 2 (7919) | "The Angels wasted one of our guys…" | get on a bike at (3488, 2144), +5,000; "The shit's in the bike's gas tank. Take it to Diego's in North East Hackenslash." → (7072, 544) | On the bike, the manager runs job 1's "at the target in a vehicle: wait, then get out" step. The player ends up off the bike and the arrow points back at it; enter/exit loops until the Angels kill the player ("Where the hell ya goin', chickenshit?"), 3 of 4. The 4th rode off and wedged at (6181, 539), off the map |
+| 3 (7983) | "The new police chief wants a bigger cut… Use the truck in South Nixon Island." | get in the truck at (10208, 8544), +5,000; "Head to South No Law Precinct. The bomb will arm when you get there." → (11744, 2272) | `drive_to` wedges at about (10560, 7690), ~900 units in, 4 of 4 |
+| 4 (8047) | "We need two yellow cabs for a bank job…" | the first target is the drop-off, a dockside crane over water at (864, 14112) | The arrow never points at a cab; `enter_car` walks into the water and drowns, 4 of 4 |
+
+What each job needs beyond job 1's options:
+
+- **All three: a road map of the wider city.** The routes are thousands
+  of units long (job 2's first target is ~7,800 from the phones), so on
+  foot they also need a car.
+- **Job 2: the get-out step has to change.** It assumes that a vehicle
+  the arrow still points at after a wait is to be left (job 1's garage
+  logic). Get out only if the arrow has not moved off the vehicle once
+  the wait is over.
+- **Job 3: probably a get-out-and-run step** once the bomb arms; not
+  reached.
+- **Job 4: a new skill.** Find a yellow cab with no arrow to guide you,
+  twice. Needs the car model from RAM (as for police cars, sprite at car
+  `+0xCC`).
+
+Teleport pitfalls: south and west of the job 4 crane is water, and the
+player drowns while settling. A death during the settle then reads as an
+"arrest" in the next run (the respawn moves the player more than 1,500
+units). `probe_jobs.py` now exits if the player died.
+
+```
+.venv/bin/python learning/options/run_scripted.py --start config/boot.state \
+    --booth 1 --episodes 8 --procs 4 --trace --out runs/options/jobs/booth1
+.venv/bin/python learning/options/probe_jobs.py --booth 3 --dx 40 --dy 0 \
+    --out config/mission_states/job4_at_target.state
+```
+
+The trace now also logs the arrow target, `mission_stage`, `no_job` and
+each new on-screen message; `stats.jsonl` gains `messages`.
+
 ## Result: learned drive_to (2026-12-03, issue #8, `runs/options/drive_ppo/`)
 
 **A PPO-trained `drive_to` matches scripted v3 when v3's police rule
@@ -284,8 +338,9 @@ What changed in v2, each from a failure cluster in the v1 traces:
   car keeps turning; the controller then steers blind.
 - **Lift off for sharp turns** (more than 0.9 rad off at more than 9
   units per step), and brake by throttling against the motion.
-- **Job 1's booth is pinned.** Each booth is a different job; "nearest
-  booth" answered the third one when approached from the east.
+- **Job 1's booth is pinned** (`--booth` picks another). Each booth is a
+  different job; "nearest booth" answered the third one when approached
+  from the east.
 - **Never `enter_car` at the phones.** For a few steps after a job is
   accepted the arrow still points at the booth; `enter_car` there
   grabbed a passing car, and the manager then drove it nose-first into
@@ -446,8 +501,8 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
 - **The brake button reverses a stopped car.** Held "until stopped" it
   rolled a car 100 units backwards. Coasting from 20 units per step
   takes 30+ steps to stop; throttle against the motion takes ~6.
-- **Each park phone is a different job.** The third booth's first
-  target is at (864, 14112).
+- **Each park phone is a different job.** The fourth (east) booth's
+  first target is at (864, 14112); see "Probe: jobs 2-4".
 - **Ramming the job's car moves the arrow with it.**
 - Borrowed cars that strayed to x ~7130 (y 7800-8020) killed the player
   there in 6 episodes: probably the railway line (not checked on screen).
@@ -465,6 +520,10 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
    gives officer positions if a worker should steer clear of them.
 3. **Speed on foot.** Car taking needs slot liveness and car damage
    first (see "Tried and not shipped").
-4. **Learned manager** on mission reward only, choosing waypoints or
+4. **Jobs 2-4 before the learned manager** (see "Probe: jobs 2-4"):
+   road map of the wider city, then job 2's get-out rule, then job 3
+   end to end; job 4 needs cab finding. On job 1 alone a learned
+   manager can only re-learn v3's fixed sequence.
+5. **Learned manager** on mission reward only, choosing waypoints or
    option+waypoint every K steps; the scripted one is the baseline and
    the demonstration source.

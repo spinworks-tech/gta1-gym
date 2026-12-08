@@ -213,8 +213,9 @@ should not pay the jump.
   stop; throttle against the motion ~6.
 - Position updates are uneven (15, 31, 16 units on successive steps at
   steady speed): average speed over 3 steps.
-- Each park phone is a different job; job 1 is the west booth. The
-  third booth's first target is at (864, 14112).
+- Each park phone is a different job; job 1 is the west booth. First
+  targets: booth 2 a bike at (3488, 2144), booth 3 a truck at (10208,
+  8544), booth 4 the docks crane at (864, 14112), over water.
 - Ramming the job's car moves it, and the arrow follows it.
 - For a few steps after a job is accepted the arrow still points at the
   booth; pressing `enter_exit` there gets into any car standing by.
@@ -400,6 +401,13 @@ speeds. With v3's police rule as a shield (`run_scripted.py --worker ...
 --shield`) it ties v3: 288/320 (p = 0.26), wanted in 21 episodes against 25.
 More route time on the patrol car and a 3× wanted penalty made it worse
 (run 2). Details in `learning/options/README.md`.
+
+**Jobs 2-4 probed (2026-12-08):** none can be finished with what
+exists now. All their targets lie off the road map (it covers x
+4,544-9,120, y 6,464-12,128). Job 2's bike trips job 1's "get out at
+the target" rule, job 3 needs a drive to (11744, 2272) and then a bomb,
+and job 4's arrow points at the drop-off, not the cabs. Details:
+`learning/options/README.md` "Probe: jobs 2-4".
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),

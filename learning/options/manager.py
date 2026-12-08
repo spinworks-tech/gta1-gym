@@ -51,7 +51,8 @@ WAIT_STEPS = 60              # the arrow leaves Jimmy's car ~25 steps after entr
 class ScriptedManager:
 
   def __init__(self, roadmap=None, ram=None, take_cars=True, police=True,
-               worker=None, shield=False):
+               worker=None, shield=False, booth=0):
+    self.booth = booth       # which park phone to answer (0 = job 1, west)
     self.roadmap = roadmap or Roadmap.load()
     self.police = police     # drive_to follows police cars (needs ram)
     # worker: a drive_policy.DrivePolicy that drives the road-waypoint
@@ -120,14 +121,13 @@ class ScriptedManager:
     approach = APPROACH.get(tuple(self.final))
     return approach[-1] if approach else self.final
 
-  @staticmethod
-  def goal_of(st):
-    """The arrow target, or job 1's booth while it cycles over the row.
-    Each booth is a different job (the third one's first target is at
-    (864, 14112)); this manager is judged on job 1, the west booth."""
+  def goal_of(self, st):
+    """The arrow target, or the chosen booth while it cycles over the row.
+    Each booth is a different job (the fourth one's first target is at
+    (864, 14112)); booth 0 (west) is job 1."""
     t = st['target']
     if math.hypot(t[0] - ROW_MID[0], t[1] - ROW_MID[1]) < ROW_RADIUS:
-      return BOOTHS[0]
+      return BOOTHS[self.booth]
     return t
 
   def outcome(self, st, dead):
