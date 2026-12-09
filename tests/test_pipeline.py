@@ -798,6 +798,18 @@ def test_options():
     mgr = ScriptedManager(roadmap=rm3)
     mgr.taken = True
     check("taken car drives with avoid", mgr._drive((0.0, 0.0), radius=80.0).avoid)
+    # A taken car near its goal drives straight at it (the slow last leg),
+    # skipping waypoints; a job car still follows them.
+    near_info = dict(car_info, target_x=850.0)
+    goals = {}
+    for taken in (False, True):
+        mgr = ScriptedManager(roadmap=rm3)
+        mgr.reset(near_info)
+        mgr.taken = taken
+        mgr.act(near_info)
+        goals[taken] = mgr.option.goal
+    check("taken car near goal: last leg straight", goals[True] == (850.0, 600.0)
+          and goals[False] != goals[True], str(goals))
 
     # Never take a job's own vehicle as transport (job 3's bomb truck).
     mgr = ScriptedManager(roadmap=rm3)

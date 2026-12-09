@@ -48,6 +48,7 @@ TAKE_MIN = 500.0             # on foot further than this from the goal: take a c
 TAKE_RANGE = 300.0           # ... if one is standing this close
 TAKE_STILL = 15              # steps a car must have stood still to count
 TAKEN_STOP = 90.0            # leave a taken car this far short of the goal
+TAKEN_SLOW = 300.0           # ... and drive its last leg from this far
 # A taken car that moves slower than walking (~2 units per step) is
 # abandoned and banned, and no other car is taken for a while, so the
 # walk clears the jam first. Job 2 from the opening: taken cars stood
@@ -345,6 +346,13 @@ class ScriptedManager:
       self.plan.pop(0)
     while 1 < len(self.plan) <= strict and dist(st, self.plan[0]) < STRICT_RADIUS:
       self.plan.pop(0)
+    # A taken car aims straight at a near goal so the final leg's slow
+    # zone applies: at full speed it slid 150 units on getting out, past
+    # job 2's bike, and set the bike alight.
+    if (self.taken and strict == 1 and len(self.plan) > 1
+        and dist(st, self.plan[-1]) < TAKEN_SLOW
+        and self.roadmap.clear_line(pos, self.plan[-1])):
+      self.plan = self.plan[-1:]
     last = len(self.plan) == 1
     stop = TAKEN_STOP if self.taken else 48.0
     if last and dist(st, self.plan[0]) <= stop:
