@@ -532,6 +532,9 @@ def test_map_grid():
         check("ramps join the levels",
               w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
         check("railway bit decoded", grid_for([RAIL3] * 3)["rail"][14, 6, 3])
+        check("line of sight stops at a level change",
+              planner(grid_for([ROAD3] * 3)).clear_line(world(14, 5), world(14, 6))
+              and not rm.clear_line(world(14, 5), world(14, 6)))
         w = planner(grid_for([RAIL3] * 3)).plan(a, b)
         check("railway track is a wall",
               w is None or all(p[0] < 15 * 64 for p in w[:-1]))

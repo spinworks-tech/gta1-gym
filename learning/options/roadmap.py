@@ -239,11 +239,22 @@ class Roadmap:
       return True
     nx, ny = -dy / length * margin, dx / length * margin
     steps = int(length / 12.0) + 1
+    prev = [None, None, None]
     for k in range(steps + 1):
       px, py = a[0] + dx * k / steps, a[1] + dy * k / steps
-      for s in (-1.0, 0.0, 1.0):
-        if not self.counts[self.cell(px + s * nx, py + s * ny)]:
+      for i, s in enumerate((-1.0, 0.0, 1.0)):
+        c = self.cell(px + s * nx, py + s * ny)
+        if not self.counts[c]:
           return False
+        # On a map with walls, each step between cells must be an edge
+        # too: job 2's taken car skipped a waypoint at (10832, 3312) and
+        # dropped off the road onto the railway strip beside it at
+        # y ~3130, a level down, where it stayed for 1,500 steps.
+        p = prev[i]
+        if self.hard_edges and p is not None and p != c:
+          if max(abs(c[0] - p[0]), abs(c[1] - p[1])) > 1 or not self.seen(p, c):
+            return False
+        prev[i] = c
     return True
 
   def nearest_free(self, x, y, radius=8):

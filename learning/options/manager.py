@@ -256,7 +256,8 @@ class ScriptedManager:
           dist(st, goal) <= 48.0 or door is not None):
         self.plan = []
         return EnterCar(goal)
-      if self.take_cars and dist(st, goal) > TAKE_MIN:
+      if (self.take_cars and dist(st, goal) > TAKE_MIN
+          and not (self.take_cars == 'job' and st['no_job'])):
         # Walking is ~2 units per step: a long leg on foot costs most of
         # the episode. Take a car that is standing nearby instead.
         car = self._pick_car(st, goal)
