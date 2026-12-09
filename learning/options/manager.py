@@ -48,6 +48,20 @@ TAKE_MIN = 500.0             # on foot further than this from the goal: take a c
 TAKE_RANGE = 300.0           # ... if one is standing this close
 TAKE_STILL = 15              # steps a car must have stood still to count
 TAKEN_STOP = 90.0            # leave a taken car this far short of the goal
+# A taken car that moves slower than walking (~2 units per step) is
+# abandoned and banned, and no other car is taken for a while, so the
+# walk clears the jam first. Job 2 from the opening: taken cars stood
+# wedged against traffic for 2,000+ steps (a bus at (10640, 4576)), or
+# rammed a stuck truck on the y ~2960 bridge until they burnt out.
+SLOW_STEPS = 200
+SLOW_DIST = 300.0
+NO_TAKE_STEPS = 300
+# The jobs' own vehicles, where they stand: never taken as transport.
+# Job 2 from the opening took job 3's bomb truck (10208, 8544) and blew
+# up in it. Job 1: Jimmy's car; job 2: the bike (mission.ini).
+JOB_CARS = ((10720.0, 6240.0), (3488.0, 2144.0), (10208.0, 8544.0))
+JOB_CAR_RADIUS = 96.0
+WRONG_FAR = 48.0             # board from this far beyond the arrow's vehicle
 ARREST_JUMP = 1500.0
 GOAL_MATCH = 128.0           # a target that moves further is a new goal
 WAYPOINT_RADIUS = 80.0
@@ -68,7 +82,9 @@ PULL_AWAY = 200.0
 # will arm when you get there."; "Take it easy with vehicles packed with
 # explosives. Too many bumps and they blow!"). Once a message mentions
 # it, drive slowly and steer round the cars ahead for the rest of the
-# episode.
+# episode. Unless the truck was only taken as transport (job 2 from the
+# opening took it from its spot and blew up in it): then get out and
+# ban it.
 # Near the arrow's vehicle and near water, a player on its passenger side
 # walks to its driver's door before entering. Job 3's truck faces north
 # with its door on the west; the player came at it from the east, over a
@@ -96,6 +112,11 @@ class ScriptedManager:
     self.careful = False
     self.door_ok, self.door_walk, self.bomb = True, False, None
     self.t = self.t_bomb_at = 0
+    self.message = ''
+    self.taken = False
+    self.wrong_at = None
+    self.taken_track = []
+    self.no_take_until = 0
     self.walkmap = walkmap or self.roadmap
     self.police = police     # drive_to follows police cars (needs ram)
     # worker: a drive_policy.DrivePolicy that drives the road-waypoint
@@ -129,9 +150,13 @@ class ScriptedManager:
     self.careful = False     # carrying a bomb: slow, steer round cars
     self.door_ok = True      # walking to a vehicle's door has not failed
     self.door_walk = False
+    self.wrong_at = None     # got into the wrong car here: get out, go round
     self.bomb = None         # where the armed bomb is, once it is
     self.t = 0
     self.t_bomb_at = 0
+    self.message = ''        # last message seen (careful keys on new ones)
+    self.taken_track = []    # positions while in a taken car, one per step
+    self.no_take_until = 0   # t before which no car is taken
 
   def _watch_cars(self, st):
     for k, x, y, _ in st['cars']:
@@ -147,7 +172,8 @@ class ScriptedManager:
       d = dist(st, (x, y))
       if (k in self.banned or d > TAKE_RANGE or d < 4.0
           or self.still.get(k, (0, 0, 0))[2] < TAKE_STILL
-          or math.hypot(x - goal[0], y - goal[1]) < 64.0):
+          or math.hypot(x - goal[0], y - goal[1]) < 64.0
+          or any(math.hypot(x - jx, y - jy) < JOB_CAR_RADIUS for jx, jy in JOB_CARS)):
         continue
       if best is None or d < best[0]:
         best = (d, k, (x, y))
@@ -200,6 +226,8 @@ class ScriptedManager:
       self.plan, self.reached, self.waited = [], False, False
       self.exited = self.boarded = self.pulled = False
     self.final = goal
+    if st['mode'] == IN_CAR and self.wrong_at is not None:
+      return ExitCar()
     if st['mode'] == IN_CAR and self.reached and self.taken and not self.exited:
       self.exited = True       # a taken car: its job was the trip
       return ExitCar()
@@ -241,6 +269,14 @@ class ScriptedManager:
                 self.bomb[1] + FLEE_DIST * 1.2 * dy / d)
         self.plan = []
         return WalkTo(away, radius=40.0, budget=60)
+      if self.wrong_at is not None:
+        wx, wy = self.wrong_at
+        self.wrong_at = None
+        ux, uy = goal[0] - wx, goal[1] - wy
+        u = math.hypot(ux, uy) or 1.0
+        far = (goal[0] + WRONG_FAR * ux / u, goal[1] + WRONG_FAR * uy / u)
+        self.plan = []
+        return WalkTo(far, radius=12.0, budget=200)
       door = None
       if not st['no_job'] and not at_phones and dist(st, goal) <= DOOR_NEAR:
         if self.door_ok and self.walkmap.near_water(st['x'], st['y']):
@@ -257,6 +293,7 @@ class ScriptedManager:
         self.plan = []
         return EnterCar(goal)
       if (self.take_cars and dist(st, goal) > TAKE_MIN
+          and self.t >= self.no_take_until
           and not (self.take_cars == 'job' and st['no_job'])):
         # Walking is ~2 units per step: a long leg on foot costs most of
         # the episode. Take a car that is standing nearby instead.
@@ -340,7 +377,23 @@ class ScriptedManager:
         return (x + DOOR_OFFSET * lx, y + DOOR_OFFSET * ly)
     return None
 
+  def _abandon(self, st):
+    """Get out of the taken car we sit in, ban it, and walk for a while."""
+    for k, x, y, _ in st['cars']:
+      if abs(x - st['x']) + abs(y - st['y']) < 16.0:
+        self.banned.add(k)
+    self.no_take_until = self.t + NO_TAKE_STEPS
+    self.taken_track = []
+    self.plan = []
+    self.option = ExitCar()
+    self.option.start(st)
+
   def _drive(self, goal, **kw):
+    if self.taken and not self.careful:
+      # A borrowed car: steer round traffic, and pull out round a stopped
+      # car instead of ramming it (job 2's jammed bridge at y ~2960).
+      kw.setdefault('avoid', True)
+      return DriveTo(goal, police=self.police, **kw)
     if self.careful:
       kw.setdefault('max_speed', CAREFUL_SPEED)
       kw.setdefault('avoid', True)
@@ -363,8 +416,22 @@ class ScriptedManager:
   def act(self, info):
     st = read(info, self.ram)
     self.t += 1
-    if any(w in st['message'].lower() for w in CAREFUL_WORDS):
-      self.careful = True
+    new_msg = st['message'] != self.message
+    self.message = st['message']
+    if new_msg and any(w in st['message'].lower() for w in CAREFUL_WORDS):
+      if self.taken and st['mode'] == IN_CAR:
+        self._abandon(st)        # a bomb taken as transport: leave it
+      else:
+        self.careful = True
+    if self.taken and st['mode'] == IN_CAR and not (
+        self.option is not None and self.option.name == 'exit_car'):
+      self.taken_track.append((st['x'], st['y']))
+      if len(self.taken_track) > SLOW_STEPS:
+        x0, y0 = self.taken_track[-SLOW_STEPS - 1]
+        if math.hypot(st['x'] - x0, st['y'] - y0) < SLOW_DIST:
+          self._abandon(st)      # slower than walking: wedged or wrecked
+    else:
+      self.taken_track = []
     if self.bomb is None and any(w in st['message'].lower() for w in FLEE_WORDS):
       self.bomb, self.t_bomb_at = (st['x'], st['y']), self.t
       if self.option is not None:
@@ -386,7 +453,15 @@ class ScriptedManager:
       self.log.append((self.option.name, self.option.goal, status, self.option.t))
       if (self.option.name == 'enter_car' and status == 'success'
           and self.taking is None):
-        self.boarded = True
+        g = self.goal_of(st)
+        if dist(st, g) > 24.0 and any(
+            math.hypot(x - g[0], y - g[1]) < 16.0 for _, x, y, _ in st['cars']):
+          # Got into another car standing by (job 2: the borrowed car,
+          # parked short of the bike, and then shoved the bike along).
+          # Get out and come at the job's vehicle from its far side.
+          self.wrong_at = (st['x'], st['y'])
+        else:
+          self.boarded = True
       if self.option.name == 'walk_to' and self.door_walk:
         self.door_walk = False
         if status == 'fail':

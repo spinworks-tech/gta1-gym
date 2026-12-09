@@ -63,6 +63,51 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Job 2 from the opening with a borrowed car (2026-12-09, `runs/options/jobs_grid/`)
+
+`run_scripted.py --grid --cars 3 --booth 1 --length 9000`: walk to the
+booth, then take a standing car for the ~15,000-unit drive round the
+river's east end to the bike. Jobs are not timed in the game, so job 2
+is judged on 9,000-step episodes: the walk to the booth alone takes
+~1,300 steps, and at 4,500 steps the same setup delivered 0/8.
+
+| change | job 2 delivered |
+|---|---|
+| `--cars 3`: take a car only once a job is held | 3/8 (seed 1000) |
+| leave a borrowed car slower than walking (300 units in 200 steps), ban it, walk 300 steps | 5/16 |
+| never borrow a job's own vehicle; borrowed cars steer round traffic and pull out round a stopped car | 8/32 |
+| got into the wrong car: get out, board the arrow's vehicle from its far side | **13/32** |
+
+16 episodes per seed, seeds 1000 and 3000 (9/16 and 4/16). Job 1 stays
+at 304/320 and job 3 from the truck is unchanged.
+
+What the replays showed:
+
+- **The bridge at y ~2960** (x ~6,400-10,400) jams: trucks stop across
+  it. Borrowed cars rammed them until they burnt out (deaths in the car
+  with no wanted level), or stood wedged for 2,000+ steps (a bus at
+  (10640, 4576)). Backing out straight and driving on hits the same car
+  again; `drive_to` with `avoid` now backs off 10 steps, releases, and
+  pulls out 12 steps on the side away from the car ahead. A player who
+  leaves a car there and walks is still pinned by the jam (4 of 32).
+- **Job 3's bomb truck** stands on the route at (10208, 8544) and was
+  borrowed, then blew up. The jobs' own vehicles (`JOB_CARS`) are never
+  taken, and a bomb message in a borrowed car means get out, not drive
+  carefully.
+- **The wrong car.** A borrowed car is left 90 units short of the bike;
+  walking on to the bike, enter_exit got back into the borrowed car, and
+  the manager, already at the target, drove it at the bike and shoved
+  the bike along for the rest of the episode. After boarding what
+  should be the arrow's vehicle, a player more than 24 units from the
+  arrow with a vehicle within 16 of it is in the wrong one.
+- **The bike** throws its rider where an elevated railway crosses the
+  road at x ~3250, y ~1600 (the game, not an action), and the bike rolls
+  on; boarding it again repeats this.
+
+Remaining failures (19 of 32): about 8 near the bike after getting it
+(5 deaths, not yet looked at), 4 pinned on the bridge on foot, 3 on
+foot near the bike without boarding it, 4 others.
+
 ## Jobs 2-3 on the city map (2026-12-08, `runs/options/jobs_grid/`)
 
 8 traced episodes per probe, `--grid`. Changes on the way:

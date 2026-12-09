@@ -548,7 +548,7 @@ def test_options():
     print("\n== options (scripted manager) ==")
     sys.path.insert(0, os.path.join(ROOT, "learning", "options"))
     import numpy as np
-    from options import (BACK, BACK_L, COAST, DriveTo, FWD, IN_CAR, WalkTo,
+    from options import (BACK, BACK_L, COAST, DriveTo, FWD, FWD_L, FWD_R, IN_CAR, WalkTo,
                          gear, rel_angle)
     from roadmap import CELL, Roadmap
 
@@ -771,6 +771,82 @@ def test_options():
               dict(radius=48.0, slow_radius=200.0, patient=160.0),
               dict(radius=36.0, slow_radius=220.0, cruise=6.0, passable=False),
               dict(radius=90.0, slow_radius=260.0))))
+
+    # A taken car that is slower than walking is left and banned; so is
+    # one that turns out to carry a bomb.
+    from manager import SLOW_STEPS
+    from options import IN_CAR as _IN_CAR, EnterCar
+    car_info = dict(ctrl_x=600.0, ctrl_y=600.0, ctrl_mode=_IN_CAR, heading=256,
+                    target_x=1200.0, target_y=600.0, no_job=0, lives=4)
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.taken = True
+    for _ in range(SLOW_STEPS + 1):
+        mgr.act(car_info)
+    check("stuck taken car: get out", mgr.option.name == "exit_car"
+          and mgr.no_take_until > mgr.t)
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.taken = True
+    mgr.act(dict(car_info, message="Take it easy with vehicles packed with explosives."))
+    check("taken bomb truck: get out, not careful",
+          mgr.option.name == "exit_car" and not mgr.careful)
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.act(dict(car_info, message="Take it easy with vehicles packed with explosives."))
+    check("job's bomb truck: careful", mgr.careful and mgr.option.name == "drive_to")
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.taken = True
+    check("taken car drives with avoid", mgr._drive((0.0, 0.0), radius=80.0).avoid)
+
+    # Never take a job's own vehicle as transport (job 3's bomb truck).
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.still = {1: (0, 0, 99), 2: (0, 0, 99)}
+    walker = dict(x=10000.0, y=8500.0)
+    pick = mgr._pick_car(dict(walker, cars=[(1, 10210.0, 8545.0, 512),
+                                            (2, 10100.0, 8400.0, 0)]), (3488.0, 2144.0))
+    check("job vehicle is not taken", pick is not None and pick[1] == 2)
+
+    # Boarded another car than the arrow's: get out, walk round to the
+    # far side of the arrow's vehicle.
+    from options import ON_FOOT as _ON_FOOT
+    bike = (2, 1000.0, 600.0, 0)
+    mgr = ScriptedManager(roadmap=rm3, ram=None)
+    foot = dict(car_info, ctrl_mode=_ON_FOOT, ctrl_x=940.0, ctrl_y=600.0,
+                target_x=1000.0, target_y=600.0)
+    mgr.reset(foot)
+    mgr.option = EnterCar((1000.0, 600.0))
+    mgr.option.start(dict(mgr.prev, cars=[bike]))
+    inside = dict(foot, ctrl_mode=_IN_CAR)
+    import manager as _m
+    real_read = _m.read
+    _m.read = lambda info, ram=None: dict(real_read(info), cars=[bike, (14, 940.0, 600.0, 0)])
+    try:
+        mgr.act(inside)
+        got_out = mgr.option.name == "exit_car"
+        mgr.act(foot)
+        go_round = mgr.option.name == "walk_to" and mgr.option.goal == (1048.0, 600.0)
+    finally:
+        _m.read = real_read
+    check("wrong car boarded: get out", got_out)
+    check("wrong car boarded: walk to the far side", go_round)
+
+    # Blocked behind a stopped car with avoid on: back off, release, pull out.
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    blocked = dict(st, cars=[(5, 1040.0, 1000.0, 256)], police=[], wanted=0)
+    d.start(blocked)
+    d.hist = [(1000.0, 1000.0)] * 12
+    d.t = 20
+    first = d._act(blocked)
+    check("blocked by a car: pass maneuver", first == BACK and d.passing
+          and d.maneuver[9] == COAST and d.maneuver[10] in (FWD_L, FWD_R))
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300)
+    d.start(blocked)
+    d.hist = [(1000.0, 1000.0)] * 12
+    d.t = 20
+    d._act(blocked)
+    check("blocked, avoid off: old back-out", not d.passing)
 
 
 if __name__ == "__main__":

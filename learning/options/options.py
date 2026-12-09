@@ -346,6 +346,7 @@ class DriveTo(Option):
     self.settle = 0
     self.bumps = 0
     self.held = 0            # steps spent holding back behind police
+    self.passing = False     # the maneuver pulls out round a stopped car
 
   def _status(self, st):
     if st['mode'] != IN_CAR:
@@ -384,9 +385,11 @@ class DriveTo(Option):
         # swing and the throttle kills the reverse momentum (a car that
         # reversed until aligned rolled 60 units back into the kerb).
         self.maneuver = []
-      if self.msteps > 5 and self.moved(4) < 3.0:
+      # (A pass stops while it switches from reverse to forward.)
+      if self.msteps > (16 if self.passing else 5) and self.moved(4) < 3.0:
         self.maneuver = []       # blocked mid-maneuver: give up on it
       if not self.maneuver:
+        self.passing = False
         self.settle = 8
         self.turning = False
         self.hist = self.hist[-1:]
@@ -404,9 +407,21 @@ class DriveTo(Option):
       self.hist = self.hist[-7:]
       return FWD if self.t % 2 else COAST
     elif self.t > 8 and self.moved(6) < 6.0:
+      self.bumps += 1
+      blocker = self._ahead(st, 0.0, lane=40.0) if self.avoid else None
+      if blocker is not None:
+        # Behind a stopped car (job 2's bridge jams: backing out straight
+        # and driving on rammed the same truck until the car burnt out).
+        # Back off, release, and pull out to the side it is not on.
+        _, lat = blocker
+        left = (rel < 0) if abs(lat) < 6.0 else lat > 0
+        self.maneuver = ([BACK] * 10 + [COAST]
+                         + [FWD_L if left else FWD_R] * 12)
+        self.msteps = 0
+        self.passing = True
+        return self.maneuver.pop(0)
       # Against something. Back straight out, or back out swinging the
       # nose toward the goal, alternately.
-      self.bumps += 1
       self.maneuver = [BACK] * 8 if self.bumps % 2 else [rev_turn] * 10
       self.msteps = 0
       return self.maneuver.pop(0)
