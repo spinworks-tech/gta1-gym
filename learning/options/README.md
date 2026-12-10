@@ -202,6 +202,37 @@ the bike on the way to Diego's (four where the bike throws its rider
 under the railway at (3240, 1600)), and 7 near the bridge's east end
 without a car (x 10180-10700). Deaths at the bike: 8.
 
+**Thrown off the bike (2026-12-10, not fixed).** "Where the hell ya
+goin', chickenshit?" marks each fall: 161 over the 61 episodes that
+reached the bike (2.6 each), all along the route, not only at the
+railway. Seen causes: the bike riding into the back of a stopped bus at
+9-22 units per step, again after every re-mount (a car would just
+bump it), and a head-on car under the viaduct at (3244, 1578). After
+that fall the player can circle the bike 20-40 units away, out of
+reach of enter_exit, and now and then gets into one of the other bikes
+lying nearby (sprites 0x3B9/0x3C0; cars are 0x32-0x52), gets out and
+repeats until time runs out: 2-3 of the 80 episodes. A probe from
+that state boards it from 20 units west in 19 steps. Three tries,
+all reverted. Each was tested from a savestate taken just after that
+fall (`config/mission_states/job2_thrown.state`, gitignored), 16
+episodes, against 10/16 delivered by the committed code:
+
+| change | result |
+|---|---|
+| `enter_car` walks in to 20 units when another vehicle is nearer than its goal | 3/16 |
+| a bike gets `avoid` like a borrowed car (sprite >= 0x3B0) | 10/16; five seeds 39/80 vs 39/80, falls 2.6 -> 2.2 per episode |
+| each wrong vehicle boarded turns the far-side approach a quarter turn | 11/16, still 5 never back on |
+
+Untried: a speed cap on the bike (as on job 3's truck), which trades
+falls for a slower ride on episodes that already run out of time.
+
+The falls also account for most deaths: 8 of the 13 come on foot,
+walking back to a thrown bike (stage 1, bike paid), mostly within
+x 3000-3500, y 1900-2200. In one replay a car hit the bike seconds
+after it pulled away from the pick-up, then stopped on the thrown
+player, who died ~30 steps later. Two more died getting out of a
+borrowed car at the bike.
+
 ## Jobs 2-3 on the city map (2026-12-08, `runs/options/jobs_grid/`)
 
 8 traced episodes per probe, `--grid`. Changes on the way:
