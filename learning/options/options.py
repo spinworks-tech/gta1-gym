@@ -229,8 +229,9 @@ class WalkTo(Option):
   name = 'walk_to'
   allowed = frozenset({COAST, FWD, BACK, LEFT, RIGHT, FWD_L, FWD_R})
 
-  def __init__(self, goal, radius=16.0, budget=1500):
+  def __init__(self, goal, radius=16.0, budget=1500, no_wander=False):
     super().__init__(goal, radius, budget)
+    self.no_wander = no_wander
 
   def start(self, st):
     super().start(st)
@@ -245,6 +246,14 @@ class WalkTo(Option):
     return 'success' if dist(st, self.goal) <= self.radius else 'running'
 
   def _act(self, st):
+    if (self.maneuver and self.maneuver[0] == FWD and self.no_wander
+        and abs(rel_angle(st, self.goal)) > 0.9):
+      # The blind walk-round must not wander off the last leg to a park
+      # phone: they are 64 units apart, and 20 steps sideways answered
+      # the neighbouring booth.
+      self.maneuver = []
+      self.settle = 10
+      self.hist = self.hist[-1:]
     if self.maneuver:
       a = self.maneuver.pop(0)
       if not self.maneuver:

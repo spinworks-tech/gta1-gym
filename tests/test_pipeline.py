@@ -575,6 +575,17 @@ def test_options():
     check("enter_exit masked in drive_to", 12 not in DriveTo.allowed)
     check("enter_exit masked in walk_to", 12 not in WalkTo.allowed)
 
+    # On the last leg to a park phone a walk-round stops once it faces
+    # away (it answered the neighbouring booth); elsewhere it runs on.
+    foot = dict(x=1000.0, y=1000.0, mode=2, heading=256.0)   # facing east
+    for nw in (True, False):
+        w = WalkTo((1000.0, 900.0), radius=16.0, no_wander=nw)
+        w.start(foot)
+        w.maneuver = [FWD] * 20
+        w._act(foot)
+        check(f"walk-round, no_wander={nw}: {'stops' if nw else 'continues'}",
+              (len(w.maneuver) == 0) == nw)
+
     # A waypoint beside the car (within 2 radii, > 1.4 rad off the nose)
     # counts as passed; a final (patient) goal does not.
     wp = DriveTo((1000.0, 940.0), radius=50.0, budget=100)

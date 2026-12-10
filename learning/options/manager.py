@@ -317,7 +317,8 @@ class ScriptedManager:
       via = st['no_job'] and self.plan[0][1] == BOOTH_BELOW
       return WalkTo(self.plan[0], radius=(10.0 if st['no_job'] else 40.0)
                     if last else BOOTH_VIA_RADIUS if via else 24.0,
-                    budget=400 if not last else 1500)
+                    budget=400 if not last else 1500,
+                    no_wander=bool(last and st['no_job'] and self.booth))
     # In a vehicle: plan road waypoints to the target once, then follow.
     self.taken = self._wrong_car(st, goal) or (self.taken and bool(st['no_job']))
     approach = APPROACH.get(tuple(goal))
