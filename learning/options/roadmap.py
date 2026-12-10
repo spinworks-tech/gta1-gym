@@ -157,12 +157,26 @@ class Roadmap:
     for t, c in sorted(surface_counts.items(), key=lambda kv: kv[1]):
       best = np.where((node & (cube_type == t)).any(-1), c, best)
 
+    # A ramp (slope codes 1-40) is entered at its ends only: codes 1-4 and
+    # 9-24 climb along y, 5-8 and 25-40 along x. Walking onto the bridge
+    # ramp at x ~9870 from the pavement beside it put the player on the
+    # ground under the deck's end (9797, 2966) for the rest of the episode.
+    code = np.where(node, (cube_map >> 8) & 63, 0)
+    axis = np.where(((code >= 1) & (code <= 4)) | ((code >= 9) & (code <= 24)), 2,
+                    np.where(((code >= 5) & (code <= 8)) | ((code >= 25) & (code <= 40)), 1, 0))
+    block_axis = axis.max(-1)                              # 0 none, 1 x, 2 y
+
     def joined(ax, ay, bx, by):
       if not (0 <= bx < nb_ and 0 <= by < nb_):
         return False
       na, nb = node[ax, ay], node[bx, by]
       if not (na.any() and nb.any()):
         return False
+      along = 1 if by == ay else 2 if bx == ax else 0
+      for s, o in ((block_axis[ax, ay], block_axis[bx, by]),
+                   (block_axis[bx, by], block_axis[ax, ay])):
+        if s and s != along and o != s:
+          return False                     # off a ramp's side
       return bool((na & nb).any() or ramp[ax, ay].any() or ramp[bx, by].any())
 
     k = int(BLOCK / CELL)                                  # cells per block

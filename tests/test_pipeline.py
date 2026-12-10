@@ -499,13 +499,16 @@ def test_map_grid():
     def world(bx, by):
         return (bx * 64 + 32, by * 64 + 32)
 
-    def grid_for(detour):
+    def grid_for(detour, upper=()):
         """Road y=5 from x=10 to 19 at level 3, a house across it at x=15,
-        and a detour row y=6 over x=14-16 built from `detour` columns."""
+        a detour row y=6 over x=14-16 built from `detour` columns, and
+        optionally a row y=7 from `upper`."""
         cols = {(x, 5): ROAD3 for x in range(10, 20)}
         cols[(15, 5)] = HOUSE
         for x, c in zip(range(14, 17), detour):
             cols[(x, 6)] = c
+        for x, c in zip(range(14, 17), upper):
+            cols[(x, 7)] = c
         return read_cmp(_synthetic_cmp(cols, cubes))
 
     with tempfile.TemporaryDirectory() as d:
@@ -528,9 +531,16 @@ def test_map_grid():
         w = rm.plan(a, b)
         check("detour one level up is a wall",
               w is None or all(p[0] < 15 * 64 for p in w[:-1]))
-        w = planner(grid_for([RAMP2, ROAD2, RAMP2])).plan(a, b)
+        # Ramps climb along y (slope code 1): up one at x=14, along the
+        # upper road at y=7, down the other at x=16.
+        w = planner(grid_for([RAMP2, HOUSE, RAMP2], [ROAD2] * 3)).plan(a, b)
         check("ramps join the levels",
               w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
+        # ... but are not entered from the side: with only row y=6
+        # (ramp, upper road, ramp), leaving a ramp along x is a wall.
+        w = planner(grid_for([RAMP2, ROAD2, RAMP2])).plan(a, b)
+        check("no stepping off a ramp's side",
+              w is None or all(p[0] < 15 * 64 for p in w[:-1]))
         check("railway bit decoded", grid_for([RAIL3] * 3)["rail"][14, 6, 3])
         check("line of sight stops at a level change",
               planner(grid_for([ROAD3] * 3)).clear_line(world(14, 5), world(14, 6))

@@ -104,9 +104,76 @@ What the replays showed:
   road at x ~3250, y ~1600 (the game, not an action), and the bike rolls
   on; boarding it again repeats this.
 
-Remaining failures (19 of 32): about 8 near the bike after getting it
-(5 deaths, not yet looked at), 4 pinned on the bridge on foot, 3 on
-foot near the bike without boarding it, 4 others.
+Remaining failures then (19 of 32): about 8 near the bike after
+getting it, 4 pinned on the bridge on foot, 3 on foot near the bike
+without boarding it, 4 others.
+
+Follow-ups (2026-12-10):
+
+- **Deaths at the bike: our own car set it alight.** All four deaths
+  near the bike had the same cause. The borrowed car arrived at ~20 units per step:
+  waypoint look-ahead started the final leg (the only one with a slow
+  zone) just ~120 units out, and getting out braked over 24 steps,
+  sliding the car 150 units along the row of parked bikes 25 units
+  below them. The job bike burnt from then on; the player rode it 6-10
+  steps, came off, and tried to board the wreck until dying. Every
+  delivery's slide stopped short of x 3426, every death's past it.
+  Within 300 units of its goal with a clear line, a taken car now
+  drives straight at it (`TAKEN_SLOW`): no deaths at the bike since,
+  job 1 unchanged at 304/320.
+- **The wrong booth (4 of 32).** Crossing the road up to booth 2, a
+  passing cab pins the player; `WalkTo`'s walk-round then walks 20
+  steps blind on a turned heading and answers booth 1 or 3, 64 units
+  away. On the last leg to a chosen booth other than job 1's, the walk-round
+  stops once it faces more than 0.9 rad from the goal (`no_wander`).
+  Applied to every goal within 150 units it broke walking everywhere
+  (job 1 opening 71/80 -> 53/80, job 2 5/32): `WalkTo` goals are mostly
+  waypoints 48 units ahead.
+
+Five seeds, 16 episodes each, 9,000 steps:
+
+| seed | slow last leg (`f8456f8`) | + booth rule (`4e4f74f`) |
+|---|---|---|
+| 1000 | 9 | 4 |
+| 3000 | 7 | 5 |
+| 5000 | 3 | 8 |
+| 7000 | 7 | 6 |
+| 9000 | 4 | 3 |
+| **delivered** | **30/80** | **26/80** |
+| wrong job | 4 | 0 |
+
+Job 2 from the opening delivers about a third of the time, and one seed
+ranges from 3/16 to 9/16. Seeds 1000 and 3000 were lucky ones: the 13/32
+and 16/32 measured on them overstate the rate, and a two-seed difference
+of a few episodes is noise. Compare job 2 changes on at least five
+seeds.
+
+- **Pinned under the bridge (22 of the 54 failures above).** On foot,
+  the walk planner left the pavement for the side of the bridge ramp at
+  x ~9870, where the ramp (7-degree slope codes 25-32, rising west over
+  x 9856-10367) is almost a cube high. The player walked along the
+  ground beside it to under the deck's end at (9797, 2966) and stood
+  there, sent west into open air, for the rest of the episode (the
+  girders draw over the hidden player). `Roadmap.from_grid` joined a
+  ramp block to its neighbours in every direction; now a ramp (codes
+  1-40) joins only along its slope axis (1-4 and 9-24 along y, 5-8 and
+  25-40 along x; 2,920 adjacent segment pairs agree, 6 do not) or to a
+  ramp on the same axis beside it. Codes 41-44 cover 1,000+ blocks and
+  are left as they were.
+
+| seed | + booth rule | + ramps entered at their ends |
+|---|---|---|
+| 1000 | 4 | 9 |
+| 3000 | 5 | 7 |
+| 5000 | 8 | 7 |
+| 7000 | 6 | 5 |
+| 9000 | 3 | 8 |
+| **delivered** | **26/80** | **36/80** |
+
+Pinned at the bridge's east end: 22 -> 2. Job 1: 304/320, every start
+and seed identical. The largest group left is deaths in a car on the
+bridge row y ~2960 (10 of 44), then deaths and time-outs at the bike
+(12).
 
 ## Jobs 2-3 on the city map (2026-12-08, `runs/options/jobs_grid/`)
 
