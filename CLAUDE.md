@@ -469,6 +469,20 @@ bomb truck (drive slowly, run when it arms) blows the precinct in 4/8
 from the truck, then the wanted level ends the run before Tommy. Railway
 cubes carry `type_map_ext` bit 7 and are never planned over. Details:
 `learning/options/README.md` "Jobs 2-3 on the city map".
+Job 2 from the opening (2026-12-09, `--cars 3`, judged on 9,000-step
+episodes since jobs are untimed): 13/32 delivered with a borrowed car
+for the drive to the bike; job 1 unchanged at 304/320. The bridge at
+y ~2960 jams with stopped trucks, a job's own vehicle (job 3's bomb
+truck at (10208, 8544)) must never be borrowed, and the bike throws its
+rider under the railway at (3250, 1600). Over five seeds (2026-12-10)
+it delivers 39/80 (ramps are now entered at their ends only: walking
+onto the bridge ramp's side left players under the deck; a borrowed car
+crawling with the throttle held pulls out, where it used to push a
+tanker along the bridge until it burnt): one seed ranges from 3/16 to 9/16, so compare job 2
+changes on five seeds, not two. A borrowed car must reach its goal
+slowly: getting out at speed slid it into the parked bikes and set job 2's bike
+alight. Details:
+`learning/options/README.md` "Job 2 from the opening with a borrowed car".
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),

@@ -229,8 +229,9 @@ class WalkTo(Option):
   name = 'walk_to'
   allowed = frozenset({COAST, FWD, BACK, LEFT, RIGHT, FWD_L, FWD_R})
 
-  def __init__(self, goal, radius=16.0, budget=1500):
+  def __init__(self, goal, radius=16.0, budget=1500, no_wander=False):
     super().__init__(goal, radius, budget)
+    self.no_wander = no_wander
 
   def start(self, st):
     super().start(st)
@@ -245,6 +246,14 @@ class WalkTo(Option):
     return 'success' if dist(st, self.goal) <= self.radius else 'running'
 
   def _act(self, st):
+    if (self.maneuver and self.maneuver[0] == FWD and self.no_wander
+        and abs(rel_angle(st, self.goal)) > 0.9):
+      # The blind walk-round must not wander off the last leg to a park
+      # phone: they are 64 units apart, and 20 steps sideways answered
+      # the neighbouring booth.
+      self.maneuver = []
+      self.settle = 10
+      self.hist = self.hist[-1:]
     if self.maneuver:
       a = self.maneuver.pop(0)
       if not self.maneuver:
@@ -304,6 +313,9 @@ class EnterCar(Option):
     return ENTER_EXIT if self.pressed % 2 else COAST
 
 
+SHOVE_STEPS = 20    # pushing a car ahead this long: pull out round it
+
+
 class DriveTo(Option):
   name = 'drive_to'
   CORNER_REL, CORNER_SPEED = 0.9, 9.0
@@ -346,6 +358,8 @@ class DriveTo(Option):
     self.settle = 0
     self.bumps = 0
     self.held = 0            # steps spent holding back behind police
+    self.passing = False     # the maneuver pulls out round a stopped car
+    self.shove = 0           # steps spent pushing a car ahead
 
   def _status(self, st):
     if st['mode'] != IN_CAR:
@@ -384,15 +398,29 @@ class DriveTo(Option):
         # swing and the throttle kills the reverse momentum (a car that
         # reversed until aligned rolled 60 units back into the kerb).
         self.maneuver = []
-      if self.msteps > 5 and self.moved(4) < 3.0:
+      # (A pass stops while it switches from reverse to forward.)
+      if self.msteps > (16 if self.passing else 5) and self.moved(4) < 3.0:
         self.maneuver = []       # blocked mid-maneuver: give up on it
       if not self.maneuver:
+        self.passing = False
         self.settle = 8
         self.turning = False
         self.hist = self.hist[-1:]
       return a
+    # Shoving: crawling with a car's tail just ahead in our lane, or with
+    # the throttle held outside the slow zone. Job 2's borrowed cars
+    # pushed a tanker along the bridge at 3-5 units per step for 250
+    # steps until they burnt out; moving that much never reads as
+    # blocked, and a tanker's record is ~95 units from its tail.
+    ahead = self._ahead(st, 0.0, lane=20.0) if self.avoid else None
+    self.shove = (self.shove + 1 if self.avoid and speed < 6.0 and (
+        (ahead is not None and ahead[0] < 45.0)
+        or (self.last in FORWARD and d > self.slow_radius)) else 0)
     if self.settle:
       self.settle -= 1
+    elif self.shove > SHOVE_STEPS:
+      self.shove = 0
+      return self._pull_out(rel, ahead)
     elif self.t > 8 and self.moved(6) < 6.0 and d < self.patient:
       if abs(rel) > 0.25 and d > self.radius:
         # Blocked at the door and not square to it: the door does not
@@ -404,9 +432,12 @@ class DriveTo(Option):
       self.hist = self.hist[-7:]
       return FWD if self.t % 2 else COAST
     elif self.t > 8 and self.moved(6) < 6.0:
+      self.bumps += 1
+      blocker = self._ahead(st, 0.0, lane=40.0) if self.avoid else None
+      if blocker is not None:
+        return self._pull_out(rel, blocker)
       # Against something. Back straight out, or back out swinging the
       # nose toward the goal, alternately.
-      self.bumps += 1
       self.maneuver = [BACK] * 8 if self.bumps % 2 else [rev_turn] * 10
       self.msteps = 0
       return self.maneuver.pop(0)
@@ -488,6 +519,17 @@ class DriveTo(Option):
       self.hist = self.hist[-1:]   # holding still is not being stuck
       return a
     return None
+
+  def _pull_out(self, rel, blocker):
+    """Behind a stopped car (job 2's bridge jams: backing out straight
+    and driving on rammed the same truck until the car burnt out). Back
+    off, release, and pull out to the side it is not on."""
+    lat = blocker[1] if blocker is not None else 0.0
+    left = (rel < 0) if abs(lat) < 6.0 else lat > 0
+    self.maneuver = [BACK] * 10 + [COAST] + [FWD_L if left else FWD_R] * 12
+    self.msteps = 0
+    self.passing = True
+    return self.maneuver.pop(0)
 
   def _ahead(self, st, speed, lane=30.0):
     """(forward distance, lateral offset) of the nearest car in the lane

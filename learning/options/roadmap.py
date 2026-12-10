@@ -157,12 +157,26 @@ class Roadmap:
     for t, c in sorted(surface_counts.items(), key=lambda kv: kv[1]):
       best = np.where((node & (cube_type == t)).any(-1), c, best)
 
+    # A ramp (slope codes 1-40) is entered at its ends only: codes 1-4 and
+    # 9-24 climb along y, 5-8 and 25-40 along x. Walking onto the bridge
+    # ramp at x ~9870 from the pavement beside it put the player on the
+    # ground under the deck's end (9797, 2966) for the rest of the episode.
+    code = np.where(node, (cube_map >> 8) & 63, 0)
+    axis = np.where(((code >= 1) & (code <= 4)) | ((code >= 9) & (code <= 24)), 2,
+                    np.where(((code >= 5) & (code <= 8)) | ((code >= 25) & (code <= 40)), 1, 0))
+    block_axis = axis.max(-1)                              # 0 none, 1 x, 2 y
+
     def joined(ax, ay, bx, by):
       if not (0 <= bx < nb_ and 0 <= by < nb_):
         return False
       na, nb = node[ax, ay], node[bx, by]
       if not (na.any() and nb.any()):
         return False
+      along = 1 if by == ay else 2 if bx == ax else 0
+      for s, o in ((block_axis[ax, ay], block_axis[bx, by]),
+                   (block_axis[bx, by], block_axis[ax, ay])):
+        if s and s != along and o != s:
+          return False                     # off a ramp's side
       return bool((na & nb).any() or ramp[ax, ay].any() or ramp[bx, by].any())
 
     k = int(BLOCK / CELL)                                  # cells per block
@@ -239,11 +253,22 @@ class Roadmap:
       return True
     nx, ny = -dy / length * margin, dx / length * margin
     steps = int(length / 12.0) + 1
+    prev = [None, None, None]
     for k in range(steps + 1):
       px, py = a[0] + dx * k / steps, a[1] + dy * k / steps
-      for s in (-1.0, 0.0, 1.0):
-        if not self.counts[self.cell(px + s * nx, py + s * ny)]:
+      for i, s in enumerate((-1.0, 0.0, 1.0)):
+        c = self.cell(px + s * nx, py + s * ny)
+        if not self.counts[c]:
           return False
+        # On a map with walls, each step between cells must be an edge
+        # too: job 2's taken car skipped a waypoint at (10832, 3312) and
+        # dropped off the road onto the railway strip beside it at
+        # y ~3130, a level down, where it stayed for 1,500 steps.
+        p = prev[i]
+        if self.hard_edges and p is not None and p != c:
+          if max(abs(c[0] - p[0]), abs(c[1] - p[1])) > 1 or not self.seen(p, c):
+            return False
+        prev[i] = c
     return True
 
   def nearest_free(self, x, y, radius=8):

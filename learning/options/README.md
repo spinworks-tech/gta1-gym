@@ -63,6 +63,176 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## Job 2 from the opening with a borrowed car (2026-12-09, `runs/options/jobs_grid/`)
+
+`run_scripted.py --grid --cars 3 --booth 1 --length 9000`: walk to the
+booth, then take a standing car for the ~15,000-unit drive round the
+river's east end to the bike. Jobs are not timed in the game, so job 2
+is judged on 9,000-step episodes: the walk to the booth alone takes
+~1,300 steps, and at 4,500 steps the same setup delivered 0/8.
+
+| change | job 2 delivered |
+|---|---|
+| `--cars 3`: take a car only once a job is held | 3/8 (seed 1000) |
+| leave a borrowed car slower than walking (300 units in 200 steps), ban it, walk 300 steps | 5/16 |
+| never borrow a job's own vehicle; borrowed cars steer round traffic and pull out round a stopped car | 8/32 |
+| got into the wrong car: get out, board the arrow's vehicle from its far side | **13/32** |
+
+16 episodes per seed, seeds 1000 and 3000 (9/16 and 4/16). Job 1 stays
+at 304/320 and job 3 from the truck is unchanged.
+
+What the replays showed:
+
+- **The bridge at y ~2960** (x ~6,400-10,400) jams: trucks stop across
+  it. Borrowed cars rammed them until they burnt out (deaths in the car
+  with no wanted level), or stood wedged for 2,000+ steps (a bus at
+  (10640, 4576)). Backing out straight and driving on hits the same car
+  again; `drive_to` with `avoid` now backs off 10 steps, releases, and
+  pulls out 12 steps on the side away from the car ahead. A player who
+  leaves a car there and walks is still pinned by the jam (4 of 32).
+- **Job 3's bomb truck** stands on the route at (10208, 8544) and was
+  borrowed, then blew up. The jobs' own vehicles (`JOB_CARS`) are never
+  taken, and a bomb message in a borrowed car means get out, not drive
+  carefully.
+- **The wrong car.** A borrowed car is left 90 units short of the bike;
+  walking on to the bike, enter_exit got back into the borrowed car, and
+  the manager, already at the target, drove it at the bike and shoved
+  the bike along for the rest of the episode. After boarding what
+  should be the arrow's vehicle, a player more than 24 units from the
+  arrow with a vehicle within 16 of it is in the wrong one.
+- **The bike** throws its rider where an elevated railway crosses the
+  road at x ~3250, y ~1600 (the game, not an action), and the bike rolls
+  on; boarding it again repeats this.
+
+Remaining failures then (19 of 32): about 8 near the bike after
+getting it, 4 pinned on the bridge on foot, 3 on foot near the bike
+without boarding it, 4 others.
+
+Follow-ups (2026-12-10):
+
+- **Deaths at the bike: our own car set it alight.** All four deaths
+  near the bike had the same cause. The borrowed car arrived at ~20 units per step:
+  waypoint look-ahead started the final leg (the only one with a slow
+  zone) just ~120 units out, and getting out braked over 24 steps,
+  sliding the car 150 units along the row of parked bikes 25 units
+  below them. The job bike burnt from then on; the player rode it 6-10
+  steps, came off, and tried to board the wreck until dying. Every
+  delivery's slide stopped short of x 3426, every death's past it.
+  Within 300 units of its goal with a clear line, a taken car now
+  drives straight at it (`TAKEN_SLOW`): no deaths at the bike since,
+  job 1 unchanged at 304/320.
+- **The wrong booth (4 of 32).** Crossing the road up to booth 2, a
+  passing cab pins the player; `WalkTo`'s walk-round then walks 20
+  steps blind on a turned heading and answers booth 1 or 3, 64 units
+  away. On the last leg to a chosen booth other than job 1's, the walk-round
+  stops once it faces more than 0.9 rad from the goal (`no_wander`).
+  Applied to every goal within 150 units it broke walking everywhere
+  (job 1 opening 71/80 -> 53/80, job 2 5/32): `WalkTo` goals are mostly
+  waypoints 48 units ahead.
+
+Five seeds, 16 episodes each, 9,000 steps:
+
+| seed | slow last leg (`f8456f8`) | + booth rule (`4e4f74f`) |
+|---|---|---|
+| 1000 | 9 | 4 |
+| 3000 | 7 | 5 |
+| 5000 | 3 | 8 |
+| 7000 | 7 | 6 |
+| 9000 | 4 | 3 |
+| **delivered** | **30/80** | **26/80** |
+| wrong job | 4 | 0 |
+
+Job 2 from the opening delivers about a third of the time, and one seed
+ranges from 3/16 to 9/16. Seeds 1000 and 3000 were lucky ones: the 13/32
+and 16/32 measured on them overstate the rate, and a two-seed difference
+of a few episodes is noise. Compare job 2 changes on at least five
+seeds.
+
+- **Pinned under the bridge (22 of the 54 failures above).** On foot,
+  the walk planner left the pavement for the side of the bridge ramp at
+  x ~9870, where the ramp (7-degree slope codes 25-32, rising west over
+  x 9856-10367) is almost a cube high. The player walked along the
+  ground beside it to under the deck's end at (9797, 2966) and stood
+  there, sent west into open air, for the rest of the episode (the
+  girders draw over the hidden player). `Roadmap.from_grid` joined a
+  ramp block to its neighbours in every direction; now a ramp (codes
+  1-40) joins only along its slope axis (1-4 and 9-24 along y, 5-8 and
+  25-40 along x; 2,920 adjacent segment pairs agree, 6 do not) or to a
+  ramp on the same axis beside it. Codes 41-44 cover 1,000+ blocks and
+  are left as they were.
+
+| seed | + booth rule | + ramps entered at their ends |
+|---|---|---|
+| 1000 | 4 | 9 |
+| 3000 | 5 | 7 |
+| 5000 | 8 | 7 |
+| 7000 | 6 | 5 |
+| 9000 | 3 | 8 |
+| **delivered** | **26/80** | **36/80** |
+
+Pinned at the bridge's east end: 22 -> 2. Job 1: 304/320, every start
+and seed identical.
+
+- **Shoving a truck on the bridge (11 in-car deaths on y ~2960).** A
+  borrowed car came up behind a tanker in its lane and pushed it west
+  at 3-6 units per step for ~250 steps until the car burnt out with the
+  player in it (no wanted level). Moving 18 units in 6 steps never read
+  as blocked, and the tanker's car record sat 95 units ahead and 22 to
+  the side of the car pushing its tail, beyond what `_ahead` looks at,
+  so the steering round cars never engaged either. With `avoid` on
+  (borrowed cars), `DriveTo` now also pulls out after 20 steps below 6
+  units per step with a car under 45 units ahead in the lane, or with
+  the throttle held outside the slow zone (`SHOVE_STEPS`). The first
+  condition alone changed nothing (35/80, the replayed death
+  identical).
+
+| seed | ramps | + pull out when shoving |
+|---|---|---|
+| 1000 | 9 | 7 |
+| 3000 | 7 | 9 |
+| 5000 | 7 | 7 |
+| 7000 | 5 | 7 |
+| 9000 | 8 | 9 |
+| **delivered** | **36/80** | **39/80** |
+
+In-car deaths on the bridge row: 11 -> 1. Job 1: 304/320, identical
+again; job 3 from the truck: 8 episodes, still none past Tommy. The
+failures moved downstream: time-outs went 13 -> 21, 9 of them holding
+the bike on the way to Diego's (four where the bike throws its rider
+under the railway at (3240, 1600)), and 7 near the bridge's east end
+without a car (x 10180-10700). Deaths at the bike: 8.
+
+**Thrown off the bike (2026-12-10, not fixed).** "Where the hell ya
+goin', chickenshit?" marks each fall: 161 over the 61 episodes that
+reached the bike (2.6 each), all along the route, not only at the
+railway. Seen causes: the bike riding into the back of a stopped bus at
+9-22 units per step, again after every re-mount (a car would just
+bump it), and a head-on car under the viaduct at (3244, 1578). After
+that fall the player can circle the bike 20-40 units away, out of
+reach of enter_exit, and now and then gets into one of the other bikes
+lying nearby (sprites 0x3B9/0x3C0; cars are 0x32-0x52), gets out and
+repeats until time runs out: 2-3 of the 80 episodes. A probe from
+that state boards it from 20 units west in 19 steps. Three tries,
+all reverted. Each was tested from a savestate taken just after that
+fall (`config/mission_states/job2_thrown.state`, gitignored), 16
+episodes, against 10/16 delivered by the committed code:
+
+| change | result |
+|---|---|
+| `enter_car` walks in to 20 units when another vehicle is nearer than its goal | 3/16 |
+| a bike gets `avoid` like a borrowed car (sprite >= 0x3B0) | 10/16; five seeds 39/80 vs 39/80, falls 2.6 -> 2.2 per episode |
+| each wrong vehicle boarded turns the far-side approach a quarter turn | 11/16, still 5 never back on |
+
+Untried: a speed cap on the bike (as on job 3's truck), which trades
+falls for a slower ride on episodes that already run out of time.
+
+The falls also account for most deaths: 8 of the 13 come on foot,
+walking back to a thrown bike (stage 1, bike paid), mostly within
+x 3000-3500, y 1900-2200. In one replay a car hit the bike seconds
+after it pulled away from the pick-up, then stopped on the thrown
+player, who died ~30 steps later. Two more died getting out of a
+borrowed car at the bike.
+
 ## Jobs 2-3 on the city map (2026-12-08, `runs/options/jobs_grid/`)
 
 8 traced episodes per probe, `--grid`. Changes on the way:

@@ -499,13 +499,16 @@ def test_map_grid():
     def world(bx, by):
         return (bx * 64 + 32, by * 64 + 32)
 
-    def grid_for(detour):
+    def grid_for(detour, upper=()):
         """Road y=5 from x=10 to 19 at level 3, a house across it at x=15,
-        and a detour row y=6 over x=14-16 built from `detour` columns."""
+        a detour row y=6 over x=14-16 built from `detour` columns, and
+        optionally a row y=7 from `upper`."""
         cols = {(x, 5): ROAD3 for x in range(10, 20)}
         cols[(15, 5)] = HOUSE
         for x, c in zip(range(14, 17), detour):
             cols[(x, 6)] = c
+        for x, c in zip(range(14, 17), upper):
+            cols[(x, 7)] = c
         return read_cmp(_synthetic_cmp(cols, cubes))
 
     with tempfile.TemporaryDirectory() as d:
@@ -528,10 +531,20 @@ def test_map_grid():
         w = rm.plan(a, b)
         check("detour one level up is a wall",
               w is None or all(p[0] < 15 * 64 for p in w[:-1]))
-        w = planner(grid_for([RAMP2, ROAD2, RAMP2])).plan(a, b)
+        # Ramps climb along y (slope code 1): up one at x=14, along the
+        # upper road at y=7, down the other at x=16.
+        w = planner(grid_for([RAMP2, HOUSE, RAMP2], [ROAD2] * 3)).plan(a, b)
         check("ramps join the levels",
               w is not None and any(p[0] > 16 * 64 for p in w[:-1]))
+        # ... but are not entered from the side: with only row y=6
+        # (ramp, upper road, ramp), leaving a ramp along x is a wall.
+        w = planner(grid_for([RAMP2, ROAD2, RAMP2])).plan(a, b)
+        check("no stepping off a ramp's side",
+              w is None or all(p[0] < 15 * 64 for p in w[:-1]))
         check("railway bit decoded", grid_for([RAIL3] * 3)["rail"][14, 6, 3])
+        check("line of sight stops at a level change",
+              planner(grid_for([ROAD3] * 3)).clear_line(world(14, 5), world(14, 6))
+              and not rm.clear_line(world(14, 5), world(14, 6)))
         w = planner(grid_for([RAIL3] * 3)).plan(a, b)
         check("railway track is a wall",
               w is None or all(p[0] < 15 * 64 for p in w[:-1]))
@@ -545,7 +558,7 @@ def test_options():
     print("\n== options (scripted manager) ==")
     sys.path.insert(0, os.path.join(ROOT, "learning", "options"))
     import numpy as np
-    from options import (BACK, BACK_L, COAST, DriveTo, FWD, IN_CAR, WalkTo,
+    from options import (BACK, BACK_L, COAST, DriveTo, FWD, FWD_L, FWD_R, IN_CAR, WalkTo,
                          gear, rel_angle)
     from roadmap import CELL, Roadmap
 
@@ -571,6 +584,17 @@ def test_options():
     # enter_exit is not in drive_to's action set.
     check("enter_exit masked in drive_to", 12 not in DriveTo.allowed)
     check("enter_exit masked in walk_to", 12 not in WalkTo.allowed)
+
+    # On the last leg to a park phone a walk-round stops once it faces
+    # away (it answered the neighbouring booth); elsewhere it runs on.
+    foot = dict(x=1000.0, y=1000.0, mode=2, heading=256.0)   # facing east
+    for nw in (True, False):
+        w = WalkTo((1000.0, 900.0), radius=16.0, no_wander=nw)
+        w.start(foot)
+        w.maneuver = [FWD] * 20
+        w._act(foot)
+        check(f"walk-round, no_wander={nw}: {'stops' if nw else 'continues'}",
+              (len(w.maneuver) == 0) == nw)
 
     # A waypoint beside the car (within 2 radii, > 1.4 rad off the nose)
     # counts as passed; a final (patient) goal does not.
@@ -768,6 +792,129 @@ def test_options():
               dict(radius=48.0, slow_radius=200.0, patient=160.0),
               dict(radius=36.0, slow_radius=220.0, cruise=6.0, passable=False),
               dict(radius=90.0, slow_radius=260.0))))
+
+    # A taken car that is slower than walking is left and banned; so is
+    # one that turns out to carry a bomb.
+    from manager import SLOW_STEPS
+    from options import IN_CAR as _IN_CAR, EnterCar
+    car_info = dict(ctrl_x=600.0, ctrl_y=600.0, ctrl_mode=_IN_CAR, heading=256,
+                    target_x=1200.0, target_y=600.0, no_job=0, lives=4)
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.taken = True
+    for _ in range(SLOW_STEPS + 1):
+        mgr.act(car_info)
+    check("stuck taken car: get out", mgr.option.name == "exit_car"
+          and mgr.no_take_until > mgr.t)
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.taken = True
+    mgr.act(dict(car_info, message="Take it easy with vehicles packed with explosives."))
+    check("taken bomb truck: get out, not careful",
+          mgr.option.name == "exit_car" and not mgr.careful)
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.act(dict(car_info, message="Take it easy with vehicles packed with explosives."))
+    check("job's bomb truck: careful", mgr.careful and mgr.option.name == "drive_to")
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.taken = True
+    check("taken car drives with avoid", mgr._drive((0.0, 0.0), radius=80.0).avoid)
+    # A taken car near its goal drives straight at it (the slow last leg),
+    # skipping waypoints; a job car still follows them.
+    near_info = dict(car_info, target_x=850.0)
+    goals = {}
+    for taken in (False, True):
+        mgr = ScriptedManager(roadmap=rm3)
+        mgr.reset(near_info)
+        mgr.taken = taken
+        mgr.act(near_info)
+        goals[taken] = mgr.option.goal
+    check("taken car near goal: last leg straight", goals[True] == (850.0, 600.0)
+          and goals[False] != goals[True], str(goals))
+
+    # Never take a job's own vehicle as transport (job 3's bomb truck).
+    mgr = ScriptedManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.still = {1: (0, 0, 99), 2: (0, 0, 99)}
+    walker = dict(x=10000.0, y=8500.0)
+    pick = mgr._pick_car(dict(walker, cars=[(1, 10210.0, 8545.0, 512),
+                                            (2, 10100.0, 8400.0, 0)]), (3488.0, 2144.0))
+    check("job vehicle is not taken", pick is not None and pick[1] == 2)
+
+    # Boarded another car than the arrow's: get out, walk round to the
+    # far side of the arrow's vehicle.
+    from options import ON_FOOT as _ON_FOOT
+    bike = (2, 1000.0, 600.0, 0)
+    mgr = ScriptedManager(roadmap=rm3, ram=None)
+    foot = dict(car_info, ctrl_mode=_ON_FOOT, ctrl_x=940.0, ctrl_y=600.0,
+                target_x=1000.0, target_y=600.0)
+    mgr.reset(foot)
+    mgr.option = EnterCar((1000.0, 600.0))
+    mgr.option.start(dict(mgr.prev, cars=[bike]))
+    inside = dict(foot, ctrl_mode=_IN_CAR)
+    import manager as _m
+    real_read = _m.read
+    _m.read = lambda info, ram=None: dict(real_read(info), cars=[bike, (14, 940.0, 600.0, 0)])
+    try:
+        mgr.act(inside)
+        got_out = mgr.option.name == "exit_car"
+        mgr.act(foot)
+        go_round = mgr.option.name == "walk_to" and mgr.option.goal == (1048.0, 600.0)
+    finally:
+        _m.read = real_read
+    check("wrong car boarded: get out", got_out)
+    check("wrong car boarded: walk to the far side", go_round)
+
+    # Blocked behind a stopped car with avoid on: back off, release, pull out.
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    blocked = dict(st, cars=[(5, 1040.0, 1000.0, 256)], police=[], wanted=0)
+    d.start(blocked)
+    d.hist = [(1000.0, 1000.0)] * 12
+    d.t = 20
+    first = d._act(blocked)
+    check("blocked by a car: pass maneuver", first == BACK and d.passing
+          and d.maneuver[9] == COAST and d.maneuver[10] in (FWD_L, FWD_R))
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300)
+    d.start(blocked)
+    d.hist = [(1000.0, 1000.0)] * 12
+    d.t = 20
+    d._act(blocked)
+    check("blocked, avoid off: old back-out", not d.passing)
+
+    # Shoving a car along at a crawl (never "blocked": it moves 3-5 units
+    # a step) with avoid on: after SHOVE_STEPS, pull out round it.
+    from options import SHOVE_STEPS
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    x = 1000.0
+    d.start(dict(blocked, x=x))
+    acts = []
+    for _ in range(SHOVE_STEPS + 3):
+        x += 4.0
+        s_ = dict(blocked, x=x, cars=[(5, x + 35.0, 1000.0, 256)])
+        a, _ = d.step(s_)
+        acts.append(a)
+    check("shoving a car ahead: pull out", BACK in acts and d.passing, str(acts))
+    d = DriveTo((1250.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    x = 1000.0
+    d.start(dict(blocked, x=x, cars=[]))
+    acts = []
+    for _ in range(SHOVE_STEPS + 3):
+        x += 4.0
+        a, _ = d.step(dict(blocked, x=x, cars=[]))
+        acts.append(a)
+    check("crawling in the slow zone, lane clear: no pull-out", not d.passing)
+    # ... but holding the throttle at a crawl far from the goal is
+    # shoving something unseen (a tanker's record is ~95 units ahead).
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    x = 1000.0
+    d.start(dict(blocked, x=x, cars=[]))
+    d._act = lambda s, f=d._act: (setattr(d, 'last', FWD), f(s))[1]
+    acts = []
+    for _ in range(SHOVE_STEPS + 3):
+        x += 4.0
+        a, _ = d.step(dict(blocked, x=x, cars=[]))
+        acts.append(a)
+    check("throttle held at a crawl: pull out", d.passing, str(acts))
 
 
 if __name__ == "__main__":

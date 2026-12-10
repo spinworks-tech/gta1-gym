@@ -114,7 +114,7 @@ def _worker(job):
     roadmap = Roadmap.from_grid(grid)
     walkmap = Roadmap.from_grid(grid, walk=True)
   mgr = ScriptedManager(roadmap=roadmap, walkmap=walkmap, ram=env.ram if cars else None,
-                        take_cars=cars > 1, police=police, worker=policy,
+                        take_cars='job' if cars == 3 else cars > 1, police=police, worker=policy,
                         shield=shield, booth=booth)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
@@ -140,7 +140,9 @@ def main():
   ap.add_argument('--cars', type=int, default=1,
                   help='0: no car records; 1: read them (heading, which '
                   'car is the job\'s); 2: also take a standing car for '
-                  'long legs on foot (worse from the opening: 16/40)')
+                  'long legs on foot (worse from the opening: 16/40); 3: '
+                  'the same, but only once a job is held (not on the walk '
+                  'to the phones)')
   ap.add_argument('--police', action=argparse.BooleanOptionalAction,
                   default=True,
                   help='drive_to holds back behind a police car ahead '
