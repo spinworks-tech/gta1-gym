@@ -171,9 +171,36 @@ seeds.
 | **delivered** | **26/80** | **36/80** |
 
 Pinned at the bridge's east end: 22 -> 2. Job 1: 304/320, every start
-and seed identical. The largest group left is deaths in a car on the
-bridge row y ~2960 (10 of 44), then deaths and time-outs at the bike
-(12).
+and seed identical.
+
+- **Shoving a truck on the bridge (11 in-car deaths on y ~2960).** A
+  borrowed car came up behind a tanker in its lane and pushed it west
+  at 3-6 units per step for ~250 steps until the car burnt out with the
+  player in it (no wanted level). Moving 18 units in 6 steps never read
+  as blocked, and the tanker's car record sat 95 units ahead and 22 to
+  the side of the car pushing its tail, beyond what `_ahead` looks at,
+  so the steering round cars never engaged either. With `avoid` on
+  (borrowed cars), `DriveTo` now also pulls out after 20 steps below 6
+  units per step with a car under 45 units ahead in the lane, or with
+  the throttle held outside the slow zone (`SHOVE_STEPS`). The first
+  condition alone changed nothing (35/80, the replayed death
+  identical).
+
+| seed | ramps | + pull out when shoving |
+|---|---|---|
+| 1000 | 9 | 7 |
+| 3000 | 7 | 9 |
+| 5000 | 7 | 7 |
+| 7000 | 5 | 7 |
+| 9000 | 8 | 9 |
+| **delivered** | **36/80** | **39/80** |
+
+In-car deaths on the bridge row: 11 -> 1. Job 1: 304/320, identical
+again; job 3 from the truck: 8 episodes, still none past Tommy. The
+failures moved downstream: time-outs went 13 -> 21, 9 of them holding
+the bike on the way to Diego's (four where the bike throws its rider
+under the railway at (3240, 1600)), and 7 near the bridge's east end
+without a car (x 10180-10700). Deaths at the bike: 8.
 
 ## Jobs 2-3 on the city map (2026-12-08, `runs/options/jobs_grid/`)
 

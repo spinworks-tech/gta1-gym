@@ -881,6 +881,41 @@ def test_options():
     d._act(blocked)
     check("blocked, avoid off: old back-out", not d.passing)
 
+    # Shoving a car along at a crawl (never "blocked": it moves 3-5 units
+    # a step) with avoid on: after SHOVE_STEPS, pull out round it.
+    from options import SHOVE_STEPS
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    x = 1000.0
+    d.start(dict(blocked, x=x))
+    acts = []
+    for _ in range(SHOVE_STEPS + 3):
+        x += 4.0
+        s_ = dict(blocked, x=x, cars=[(5, x + 35.0, 1000.0, 256)])
+        a, _ = d.step(s_)
+        acts.append(a)
+    check("shoving a car ahead: pull out", BACK in acts and d.passing, str(acts))
+    d = DriveTo((1250.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    x = 1000.0
+    d.start(dict(blocked, x=x, cars=[]))
+    acts = []
+    for _ in range(SHOVE_STEPS + 3):
+        x += 4.0
+        a, _ = d.step(dict(blocked, x=x, cars=[]))
+        acts.append(a)
+    check("crawling in the slow zone, lane clear: no pull-out", not d.passing)
+    # ... but holding the throttle at a crawl far from the goal is
+    # shoving something unseen (a tanker's record is ~95 units ahead).
+    d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
+    x = 1000.0
+    d.start(dict(blocked, x=x, cars=[]))
+    d._act = lambda s, f=d._act: (setattr(d, 'last', FWD), f(s))[1]
+    acts = []
+    for _ in range(SHOVE_STEPS + 3):
+        x += 4.0
+        a, _ = d.step(dict(blocked, x=x, cars=[]))
+        acts.append(a)
+    check("throttle held at a crawl: pull out", d.passing, str(acts))
+
 
 if __name__ == "__main__":
     if not os.path.exists(MOCK):

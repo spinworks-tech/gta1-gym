@@ -475,8 +475,10 @@ for the drive to the bike; job 1 unchanged at 304/320. The bridge at
 y ~2960 jams with stopped trucks, a job's own vehicle (job 3's bomb
 truck at (10208, 8544)) must never be borrowed, and the bike throws its
 rider under the railway at (3250, 1600). Over five seeds (2026-12-10)
-it delivers 36/80 (ramps are now entered at their ends only: walking
-onto the bridge ramp's side left players under the deck): one seed ranges from 3/16 to 9/16, so compare job 2
+it delivers 39/80 (ramps are now entered at their ends only: walking
+onto the bridge ramp's side left players under the deck; a borrowed car
+crawling with the throttle held pulls out, where it used to push a
+tanker along the bridge until it burnt): one seed ranges from 3/16 to 9/16, so compare job 2
 changes on five seeds, not two. A borrowed car must reach its goal
 slowly: getting out at speed slid it into the parked bikes and set job 2's bike
 alight. Details:
