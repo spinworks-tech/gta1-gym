@@ -66,6 +66,34 @@ def is_police(ram, slot):
   return (int(ram[o]) | int(ram[o + 1]) << 8) == POLICE_SPRITE
 
 
+class CarTracker:
+  """Velocity of every car slot over the last few steps, in world units
+  per step: {slot: (vx, vy)}. Positions update unevenly (15, 31, 16 units
+  on successive steps at a steady speed), so it averages over up to SPAN
+  steps. A slot that jumps more than JUMP in a step (a car despawned and
+  the slot reused elsewhere) starts again from there. Feed it every step,
+  not only while one option runs."""
+  SPAN, JUMP = 4, 40.0
+
+  def __init__(self):
+    self.hist = []
+
+  def update(self, st):
+    now = {k: (x, y) for k, x, y, _ in st.get('cars', ())}
+    self.hist = (self.hist + [now])[-(self.SPAN + 1):]
+    vel = {}
+    for k, (x, y) in now.items():
+      ox, oy, n = x, y, 0
+      for snap in reversed(self.hist[:-1]):
+        p = snap.get(k)
+        if p is None or math.hypot(p[0] - ox, p[1] - oy) > self.JUMP:
+          break
+        ox, oy = p
+        n += 1
+      vel[k] = ((x - ox) / n, (y - oy) / n) if n else (0.0, 0.0)
+    return vel
+
+
 # The game's people (found 2026-12-02): 0xA8-byte records from 0x8002C6C8,
 # x and y as 16.16 at +4 / +8 (so player_x at 0x8002C96C is slot 4's x),
 # z at +0xC (0x00FE0000 on the ground, 0x00FEFFFF sitting in a car),

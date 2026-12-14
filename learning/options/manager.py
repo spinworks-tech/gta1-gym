@@ -16,7 +16,7 @@ this level, so there is nothing to farm.
 import math
 
 from gta1env.ram import JOB_PAY as PAY, job_paid
-from options import (COAST, IN_CAR, ON_FOOT, DriveTo, EnterCar, ExitCar,
+from options import (CarTracker, COAST, IN_CAR, ON_FOOT, DriveTo, EnterCar, ExitCar,
                      Wait, WalkTo, dist, face_angle, read)
 from roadmap import Roadmap
 
@@ -116,6 +116,7 @@ class ScriptedManager:
     self.message = ''
     self.taken = False
     self.wrong_at = None
+    self.tracker = CarTracker()
     self.taken_track = []
     self.no_take_until = 0
     self.walkmap = walkmap or self.roadmap
@@ -131,7 +132,9 @@ class ScriptedManager:
     self.log = []            # (option name, goal, status, steps)
 
   def reset(self, info):
+    self.tracker = CarTracker()
     st = read(info, self.ram)
+    st['car_vel'] = self.tracker.update(st)
     self.option, self.plan = None, []
     self.log = []
     self.prev = st
@@ -424,6 +427,7 @@ class ScriptedManager:
 
   def act(self, info):
     st = read(info, self.ram)
+    st['car_vel'] = self.tracker.update(st)
     self.t += 1
     new_msg = st['message'] != self.message
     self.message = st['message']

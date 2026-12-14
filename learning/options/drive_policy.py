@@ -28,12 +28,20 @@ CAR_RANGE = 250.0
 # +128, one sample per 32-unit cell.
 PATCH_F = np.arange(-64.0, 225.0, 32.0)
 PATCH_L = np.arange(-128.0, 129.0, 32.0)
-OBS_DIM = 16 + N_ACTIONS + 6 * N_CARS + len(PATCH_F) * len(PATCH_L)
+CAR_V1, CAR_V2 = 6, 8               # per-car floats without / with velocity
+PATCH = len(PATCH_F) * len(PATCH_L)
+OBS_DIM_V1 = 16 + N_ACTIONS + CAR_V1 * N_CARS + PATCH   # run 1 and 2 checkpoints
+OBS_DIM = 16 + N_ACTIONS + CAR_V2 * N_CARS + PATCH
 
 
-def features(st, opt, roadmap):
+def features(st, opt, roadmap, car_vel=True):
   """Observation for the option `opt` (a DriveTo) in state `st`, after
-  opt.observe(st). Everything is in the car's own frame."""
+  opt.observe(st). Everything is in the car's own frame.
+
+  car_vel: each car's velocity too, forward and lateral in our frame,
+  from st['car_vel'] (options.CarTracker). Without it, run 1 rear-ended
+  the job-1 patrol car: it saw where police cars were, not how fast they
+  went. False builds the run 1/2 observation (OBS_DIM_V1)."""
   goal = opt.goal
   d = dist(st, goal)
   rel = rel_angle(st, goal)
@@ -56,9 +64,13 @@ def features(st, opt, roadmap):
   if 0 <= opt.last < N_ACTIONS:
     last[opt.last] = 1.0
   f += last
-  # Other cars: forward / lateral offset, relative heading, police flag.
+  # Other cars: forward / lateral offset, relative heading, police flag,
+  # then (car_vel) forward / lateral velocity.
   face = face_angle(st['heading'])
+  c, s = math.cos(face), math.sin(face)
   police = {c[0] for c in st.get('police', ())}
+  vels = st.get('car_vel', {}) if car_vel else None
+  width = CAR_V2 if car_vel else CAR_V1
   near = []
   for k, cx, cy, h in st.get('cars', ()):
     dx, dy = cx - st['x'], cy - st['y']
@@ -67,13 +79,16 @@ def features(st, opt, roadmap):
       continue
     ang = wrap(math.atan2(dy, dx) - face)
     rh = wrap(face_angle(h) - face)
-    near.append((dd, [dd * math.cos(ang) / CAR_RANGE, dd * math.sin(ang) / CAR_RANGE,
-                      math.cos(rh), math.sin(rh), float(k in police), 1.0]))
-  near.sort(key=lambda c: c[0])
+    row = [dd * math.cos(ang) / CAR_RANGE, dd * math.sin(ang) / CAR_RANGE,
+           math.cos(rh), math.sin(rh), float(k in police), 1.0]
+    if car_vel:
+      vx, vy = vels.get(k, (0.0, 0.0))
+      row += [(vx * c + vy * s) / 20.0, (vy * c - vx * s) / 20.0]
+    near.append((dd, row))
+  near.sort(key=lambda r: r[0])
   for i in range(N_CARS):
-    f += near[i][1] if i < len(near) else [0.0] * 6
+    f += near[i][1] if i < len(near) else [0.0] * width
   # Road map around the car.
-  c, s = math.cos(face), math.sin(face)
   counts = roadmap.counts
   n = counts.shape[0]
   for fw in PATCH_F:
@@ -123,6 +138,8 @@ class DrivePolicy:
     self.net.eval()
     self.gen = torch.Generator().manual_seed(seed)
     self.greedy = greedy
+    # Run 1/2 checkpoints were trained without car velocities.
+    self.car_vel = self.net.pi[0][0].in_features == OBS_DIM
 
   @torch.no_grad()
   def __call__(self, obs):
@@ -158,4 +175,5 @@ class LearnedDriveTo(DriveTo):
       hold = self._hold(st, 0.0 if math.isinf(speed) else speed)
       if hold is not None:
         return hold
-    return self.policy(features(st, self, self.roadmap))
+    return self.policy(features(st, self, self.roadmap,
+                                getattr(self.policy, 'car_vel', True)))

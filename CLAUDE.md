@@ -448,6 +448,16 @@ speeds. With v3's police rule as a shield (`run_scripted.py --worker ...
 --shield`) it ties v3: 288/320 (p = 0.26), wanted in 21 episodes against 25.
 More route time on the patrol car and a 3× wanted penalty made it worse
 (run 2). Details in `learning/options/README.md`.
+Runs 3-5 (2026-12-14) added the other cars' velocities to the
+observation (`CarTracker`, 148 features; old checkpoints still load with
+140). **Run 3 + shield is the worker to use: 299/320, wanted in 20
+episodes (v3: 297, 25).** Without the shield it still rear-ends the
+patrol car at three times its speed: 84 of 90 wanted onsets, traced.
+More job-route training (run 4) and a per-step penalty for closing on a
+police car (run 5, `--follow-penalty`) made it worse. That penalty is
+charged only ~0.7 times per 1k steps, because training rarely puts the
+worker behind a patrol car. Fix the exposure (e.g. relocate the patrol
+car ahead of us at the start), not the reward.
 
 **Jobs 2-4 probed (2026-12-08):** none can be finished with what
 exists now. All their targets lie off the road map (it covers x
