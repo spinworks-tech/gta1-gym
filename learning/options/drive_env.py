@@ -16,6 +16,11 @@ Reward, per step:
   + LEG on a leg's success, + DEST on a destination.
   - WANTED per wanted level gained (rear-ending the patrol car is how the
     arrests on the job-1 route started).
+  - follow_penalty x closing speed (units per step) on every step a police
+    car is ahead in our lane inside v3's follow zone (DriveTo._hold's
+    geometry) and we are gaining on it. A wanted level on its own is too
+    rare a signal: runs 3-4 saw the patrol car's speed and still rear-ended
+    it at three times its speed (84 of 90 wanted onsets). 0 by default.
   - CRASH and the episode ends on death, arrest (a position jump of 1500
     or more), leaving the car, or a leg failing (budget). Being put out at
     Dulli's door (job 1 delivered) ends it with no penalty. In deployment
@@ -39,7 +44,7 @@ for p in (HERE, REPO):
 from drive_policy import N_ACTIONS, OBS_DIM, features  # noqa: E402
 from manager import LEG_BUDGET, LOOKAHEAD, REACHED, WAYPOINT_RADIUS  # noqa: E402
 from gta1env.ram import job_paid  # noqa: E402
-from options import IN_CAR, DriveTo, dist, read  # noqa: E402
+from options import IN_CAR, CarTracker, DriveTo, dist, face_angle, read, wrap  # noqa: E402
 from roadmap import CELL, Roadmap  # noqa: E402
 
 STARTS = ['config/mission_states/job1_in_car.state',
@@ -62,10 +67,37 @@ ARREST_JUMP = 1500.0
 SHAPE, LEG, DEST, WANTED, CRASH = 0.01, 0.5, 1.0, 1.0, 3.0
 
 
+def closing_on_police(st):
+  """How fast (units per step) we gain on a police car that is ahead in
+  our lane inside DriveTo._hold's follow zone; 0 when there is none, when
+  we are not gaining, or once wanted. Velocities from st['car_vel']."""
+  if st.get('wanted') or st['mode'] != IN_CAR:
+    return 0.0
+  vel = st.get('car_vel', {})
+  own = next((k for k, x, y, _ in st.get('cars', ())
+              if abs(x - st['x']) + abs(y - st['y']) < 16.0), None)
+  ovx, ovy = vel.get(own, (0.0, 0.0))
+  speed = math.hypot(ovx, ovy)
+  face = face_angle(st['heading'])
+  c, s = math.cos(face), math.sin(face)
+  worst = 0.0
+  for k, cx, cy, h in st.get('police', ()):
+    dx, dy = cx - st['x'], cy - st['y']
+    f, lat = dx * c + dy * s, dy * c - dx * s
+    if (f <= 12.0 or abs(lat) > DriveTo.HOLD_LANE
+        or f > DriveTo.HOLD_GAP + 10.0 * speed
+        or abs(wrap(face_angle(h) - face)) > 2.0):
+      continue
+    pvx, pvy = vel.get(k, (0.0, 0.0))
+    worst = max(worst, (ovx - pvx) * c + (ovy - pvy) * s)
+  return worst
+
+
 class DriveEnv(gym.Env):
 
   def __init__(self, seed=0, starts=STARTS, sticky=0.1, max_steps=2000,
-               dest_range=(300.0, 800.0), route_frac=0.0, wanted_penalty=WANTED):
+               dest_range=(300.0, 800.0), route_frac=0.0, wanted_penalty=WANTED,
+               follow_penalty=0.0):
     from gta1env.env import GTA1Config, GTA1Env
     os.chdir(REPO)
     self.env = GTA1Env(GTA1Config(
@@ -81,6 +113,7 @@ class DriveEnv(gym.Env):
     self.dest_range = dest_range
     self.route_frac = route_frac
     self.wanted_penalty = wanted_penalty
+    self.follow_penalty = follow_penalty
     self.rng = np.random.default_rng(seed)
     c = self.roadmap.counts
     ij = np.argwhere((c >= 8) & self.roadmap.free)
@@ -154,11 +187,14 @@ class DriveEnv(gym.Env):
   def reset(self, seed=None, options=None):
     for _ in range(5):
       _, info = self.env.reset()
+      self.tracker = CarTracker()
       st = read(info, self.ram)
+      st['car_vel'] = self.tracker.update(st)
       self.t = 0
       self.routes = self.dests_reached = self.legs_ok = 0
       self.shaping = self.ceiling = self.driven = 0.0
       self.wanted_gained = 0
+      self.follow_cost = 0.0
       self.acts = np.zeros(N_ACTIONS, np.int64)
       if st['mode'] == IN_CAR and self._new_route(st):
         self._new_leg(st)
@@ -174,6 +210,7 @@ class DriveEnv(gym.Env):
     if 0 <= ran < N_ACTIONS:
       self.acts[ran] += 1
     st = read(info, self.ram)
+    st['car_vel'] = self.tracker.update(st)
     prev, self.prev = self.prev, st
     self.t += 1
     jump = math.hypot(st['x'] - prev['x'], st['y'] - prev['y'])
@@ -184,6 +221,10 @@ class DriveEnv(gym.Env):
     gained = max(0, st['wanted'] - prev['wanted'])
     self.wanted_gained += gained
     reward -= self.wanted_penalty * gained
+    if self.follow_penalty:
+      cost = self.follow_penalty * closing_on_police(st)
+      reward -= cost
+      self.follow_cost += cost
     status = self.opt.observe(st)
     d = dist(st, self.opt.goal)
     if d < self.best and not arrested:
@@ -217,7 +258,8 @@ class DriveEnv(gym.Env):
           length=self.t, end=end or 'timeout', legs_ok=self.legs_ok,
           dests=self.dests_reached, shaping=round(self.shaping, 3),
           ceiling=round(self.ceiling * SHAPE, 3), driven=round(self.driven, 1),
-          wanted_gained=self.wanted_gained, acts=self.acts.tolist())
+          wanted_gained=self.wanted_gained,
+          follow_cost=round(self.follow_cost, 3), acts=self.acts.tolist())
     obs = features(st, self.opt, self.roadmap)
     return obs, reward, terminated, truncated, info
 

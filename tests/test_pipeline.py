@@ -769,6 +769,40 @@ def test_options():
           and abs(obs[car0] - 0.4) < 1e-6 and abs(obs[car0 + 1]) < 1e-6
           and obs[car0 + 4] == 1.0)
     check("features: road patch from the map", obs[-1] == 1.0)
+    # Car velocities (forward / lateral in our frame) from the tracker.
+    from drive_policy import OBS_DIM_V1
+    from options import CarTracker
+    fast = features(dict(car_st, car_vel={9: (10.0, -4.0)}), ld, rm3)
+    check("features: car velocity in our frame",
+          abs(fast[car0 + 6] - 0.5) < 1e-6 and abs(fast[car0 + 7] + 0.2) < 1e-6,
+          str(fast[car0 + 6:car0 + 8]))
+    check("features without velocity: run 1 shape",
+          features(car_st, ld, rm3, car_vel=False).shape == (OBS_DIM_V1,))
+    tr = CarTracker()
+    for x in (1000.0, 1015.0, 1046.0, 1062.0, 1077.0):
+        v = tr.update(dict(cars=[(9, x, 500.0, 256), (4, 300.0, 300.0, 0)]))
+    check("tracker: uneven updates averaged", abs(v[9][0] - 19.25) < 1e-6 and v[4] == (0.0, 0.0),
+          str(v))
+    v = tr.update(dict(cars=[(9, 3000.0, 500.0, 256)]))
+    check("tracker: a reused slot reads still", v[9] == (0.0, 0.0), str(v))
+
+    # Follow penalty: closing speed on a police car ahead in our lane.
+    from drive_env import closing_on_police
+    tail = dict(x=1000.0, y=1000.0, mode=IN_CAR, heading=256.0, wanted=0,
+                cars=[(3, 1000.0, 1000.0, 256), (30, 1060.0, 1005.0, 256)],
+                police=[(30, 1060.0, 1005.0, 256)], car_vel={3: (18.0, 0.0), 30: (6.0, 0.0)})
+    check("follow: gaining on the patrol car", abs(closing_on_police(tail) - 12.0) < 1e-6,
+          str(closing_on_police(tail)))
+    check("follow: not gaining is free",
+          closing_on_police(dict(tail, car_vel={3: (5.0, 0.0), 30: (6.0, 0.0)})) == 0.0)
+    check("follow: once wanted, no cost", closing_on_police(dict(tail, wanted=1)) == 0.0)
+    behind = [(30, 940.0, 1005.0, 256)]
+    check("follow: police behind is free",
+          closing_on_police(dict(tail, police=behind)) == 0.0)
+    check("follow: oncoming police is free",
+          closing_on_police(dict(tail, police=[(30, 1060.0, 1005.0, 768)])) == 0.0)
+    check("follow: other lane is free",
+          closing_on_police(dict(tail, police=[(30, 1060.0, 1100.0, 256)])) == 0.0)
 
     # Shield: v3's police rule overrides the policy behind a police car.
     def shielded(**kw):

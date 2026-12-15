@@ -385,6 +385,83 @@ units). `probe_jobs.py` now exits if the player died.
 The trace now also logs the arrow target, `mission_stage`, `no_job` and
 each new on-screen message; `stats.jsonl` gains `messages`.
 
+## Result: car speeds and the patrol car (2026-12-14, issue #8, `runs/options/drive_ppo/run3`-`run5`)
+
+**Run 3 with v3's police rule as a shield is the learned worker to use**:
+299/320 deliveries and a wanted level in 20 episodes, against v3's
+297/320 and 25 (Fisher p = 0.88 and 0.54). The goal was to drop the
+shield. That failed: without it the learned worker still rear-ends the
+patrol car, even though it now sees how fast that car is going.
+
+Same recipe as run 1 (4 starts × seeds 1000/3000 × 40 sticky episodes,
+`config/roadmap.npz`, no `--grid`), so the run 1 table above compares
+directly.
+
+| start | v3 | run 1 | run 3 | **run 3 + shield** | run 4 | run 5 |
+|---|---|---|---|---|---|---|
+| route far | 79/80 | 80/80 | 80/80 | 80/80 | 80/80 | 80/80 |
+| Jimmy's car | 78/80 | 71/80 | 72/80 | 76/80 | 72/80 | 69/80 |
+| job accepted | 74/80 | 71/80 | 71/80 | 76/80 | 70/80 | 72/80 |
+| opening | 66/80 | 57/80 | 69/80 | 67/80 | 63/80 | 62/80 |
+| all | 297 | 279 | 292 | **299** | 285 | 283 |
+| episodes wanted | 25 | 68 | 53 | **20** | 77 | 90 |
+| arrests | 5 | 19 | 12 | 5 | 17 | 17 |
+
+**Run 3: car speeds.** Each of the 8 nearest cars now also carries its
+velocity in our frame. `CarTracker` (`options.py`) averages each slot's
+motion over up to 4 steps, because position updates are uneven, and it
+drops the history when a slot jumps more than 40 units (a reused slot).
+The observation grows from 140 to 148 values. Run 1 and run 2
+checkpoints still load and get the old 140; re-running run 1 through
+the new code reproduces its episodes step for step. Against run 1:
+292 vs 279 (p = 0.13). The gain is all at the opening, 69 vs 57
+(p = 0.03), which is odd, because the learned worker drives only 18% of
+the steps there. From Jimmy's car, where it drives 70-77% of the steps,
+nothing changed (72 vs 71).
+
+**Where the wanted levels start.** All runs 3-4 episodes from Jimmy's car
+and job accepted were re-run with the cars and people logged around each
+wanted onset. The episodes reproduced exactly. 84 of the 90 onsets were the
+learned worker hitting the patrol car (slot 30), the same crash v3 found in
+issue #6. It was 40-65 units ahead, same lane and direction, going 6-13
+units per step against our 18-19. The other 6 were pedestrians or unclear,
+mostly on scripted legs. Seeing the closing speed did not make the worker
+brake.
+
+**Run 4: more patrol car encounters** (`--route-frac 0.5`, half the
+routes along the job route) made it worse. From Jimmy's car it got wanted
+in 37 episodes against run 3's 14 (p = 0.0002). It learned to push past.
+
+**Run 5: a per-step penalty** (`--follow-penalty 0.02`,
+`drive_env.closing_on_police`) charges 0.02 × closing speed on every step
+a police car is ahead in our lane inside v3's follow zone (the
+`DriveTo._hold` geometry). It is a penalty, so it cannot be farmed.
+Following at the patrol car's speed then pays more than overtaking it.
+It changed nothing: wanted in 90 episodes against run 4's 77 (p = 0.28).
+In training it was charged 0.66 per 1,000 steps, against about 74 of
+progress reward, so the worker spent only a few steps per few thousand
+in the follow zone.
+
+**Reading.** Runs 2, 4 and 5 changed the reward or the route mix, and
+each was worse. The bottleneck is how rarely training puts the worker
+behind a patrol car, not what the reward says when it does. A curriculum
+would make the rare case common: writing a car record's position
+relocates the car, so the patrol car could start 100-200 units ahead in
+our lane. It is untried. It needs placement on road, and the patrol car's
+driving may not resume cleanly after the write.
+
+Reproduce:
+
+```
+.venv/bin/python learning/options/train_drive.py --out runs/options/drive_ppo/run3
+.venv/bin/python learning/options/train_drive.py --route-frac 0.5 --out runs/options/drive_ppo/run4
+.venv/bin/python learning/options/train_drive.py --route-frac 0.5 --follow-penalty 0.02 \
+    --out runs/options/drive_ppo/run5
+.venv/bin/python learning/options/run_scripted.py --start config/mission_states/job1_in_car.state \
+    --episodes 40 --procs 4 --seed 1000 --worker runs/options/drive_ppo/run3/final.pt --shield \
+    --out runs/options/drive_ppo/eval/run3shield_in_car_s1000
+```
+
 ## Result: learned drive_to (2026-12-03, issue #8, `runs/options/drive_ppo/`)
 
 **A PPO-trained `drive_to` matches scripted v3 when v3's police rule
@@ -777,12 +854,13 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
 
 ## Next
 
-1. **Learned workers.** `drive_to` done (issue #8): it ties v3 with the
-   police rule as a shield. To drop the shield, give the policy the
-   other cars' velocities (slot positions differenced across steps) and
-   make a wanted level cost what an arrest costs. `walk_to` follows the
-   same recipe; walking is ~2 units per step, so it is where the
-   opening's timeouts are.
+1. **Learned workers.** `drive_to` done (issue #8): run 3 with the
+   police rule as a shield ties v3 (299 vs 297 of 320). Car speeds,
+   more patrol car encounters and a per-step following penalty did not
+   remove the need for the shield; a curriculum that starts the patrol
+   car ahead of us is the untried option. `walk_to` follows the same
+   recipe; walking is ~2 units per step, so it is where the opening's
+   timeouts are.
 2. **Arrests.** Done for the main cause (v3 police rule, 12 → 2 in
    160). The 2-3 left happen at wanted 1 near the garage; `read_peds`
    gives officer positions if a worker should steer clear of them.

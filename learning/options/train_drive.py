@@ -94,6 +94,9 @@ def main():
   ap.add_argument('--route-frac', type=float, default=0.0,
                   help='share of routes to the job-1 garage approach point')
   ap.add_argument('--wanted-penalty', type=float, default=1.0)
+  ap.add_argument('--follow-penalty', type=float, default=0.0,
+                  help='per unit of closing speed on a police car ahead in '
+                  'the follow zone (drive_env.closing_on_police)')
   ap.add_argument('--seed', type=int, default=1)
   ap.add_argument('--save-every', type=int, default=50, help='updates')
   ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
@@ -111,7 +114,7 @@ def main():
 
   envs = Envs(args.envs, args.seed * 1000, dict(
       sticky=args.sticky, max_steps=args.max_steps, route_frac=args.route_frac,
-      wanted_penalty=args.wanted_penalty))
+      wanted_penalty=args.wanted_penalty, follow_penalty=args.follow_penalty))
   E, T = args.envs, args.rollout
   obs_b = torch.zeros(T, E, OBS_DIM, device=dev)
   act_b = torch.zeros(T, E, dtype=torch.long, device=dev)
@@ -207,6 +210,7 @@ def main():
           shaping_vs_ceiling=round(sum(s['shaping'] for s in r)
                                    / max(sum(s['ceiling'] for s in r), 1e-9), 3),
           wanted_per_1k=round(1000 * sum(s['wanted_gained'] for s in r) / L, 2),
+          follow_per_1k=round(1000 * sum(s.get('follow_cost', 0) for s in r) / L, 2),
           ends=dict(Counter(s['end'] for s in r)),
           acts=[round(float(x), 3) for x in acts / acts.sum()])
     prog.write(json.dumps(row) + '\n')
