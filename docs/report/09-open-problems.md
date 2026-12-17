@@ -22,12 +22,13 @@ job needs new rules. The list it will choose from is built and tested
   of 160 new job 2 episodes if the hand-written manager stays at 49%, with
   job 1 no worse.
 
-**First, is there anything to gain?** Many job 2 failures happen while a
-decision is being carried out, such as the bike throwing its rider. The next
-experiment copies the game at the manager's decisions, plays each possible
-choice from the same moment, and lets the hand-written manager finish. If no
-choice beats the hand-written one, better workers are worth more than a learned
-manager.
+**Is there anything to gain?** Yes, at some moments. Chapter 7 found two
+decisions out of 136 where another choice turns 2 to 4 deliveries of 24 into 20
+to 23, both at the bike's pick-up. How common such moments are is not known,
+and the manager would need to see the traffic around it to recognise them. The
+condition above also needs resetting: it assumed 49%. The hand-written manager
+now rides the bike slowly and reaches 49% on new episodes (158 of 320), so a
+learned one needs about 98 of 160 to be clearly better.
 
 ## A driver that brakes for the police without being told
 
@@ -40,8 +41,9 @@ open.
 
 19 of the 80 episodes never get the bike, and 22 lose it or run out of time
 with it (chapter 7). The fall from the bike is the largest single problem.
-Slowing down might prevent it, at the cost of time that some episodes do not
-have.
+Riding slowly reduces it and raises deliveries from 127 to 158 of 320 new
+episodes, without costing time. It is now the default, but 2 falls per episode
+remain.
 
 ## Knowing which cars are there ([#7](https://github.com/spinworks-tech/gta1-gym/issues/7))
 
@@ -63,7 +65,8 @@ once a learned manager exists.
 - **More than one training run per agent.** No learned result in this report
   has a second training seed.
 - **Fresh test episodes.** The hand-written agent was developed on largely the
-  same seeds it is scored on. A final number should use new ones.
+  same seeds it is scored on. Job 2 now has new-seed numbers (chapter 7); job 1
+  does not.
 - **A human reference.** Nobody has been timed on these starts.
 - **Pixels.** Every agent that does the job reads the game's memory. Whether it
   can be done from the screen is open.

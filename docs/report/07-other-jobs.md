@@ -23,7 +23,7 @@ agent was tried on each job:
 
 | job | what it asks | result |
 |---|---|---|
-| 2 | fetch a motorbike, take it to a garage | **39 of 80** from the opening; 8 of 8 when started beside the bike |
+| 2 | fetch a motorbike, take it to a garage | **158 of 320** from the opening, riding the bike slowly (39 of 80 before); 8 of 8 when started beside the bike |
 | 3 | drive a truck bomb to a police station, run, then meet Tommy | never finished; the bomb goes off in 2 to 4 of 8 episodes started beside the truck |
 | 4 | collect two yellow cabs | never got past the phone: the arrow points at the drop-off, not at a cab |
 
@@ -57,7 +57,8 @@ Even the step from 26 to 39 of 80 is borderline (p = 0.05).
 **What still fails.** Of the 41 failures, 19 never got the bike and 22 got it
 and did not deliver. The bike throws its rider about 2.6 times in each episode
 that reaches it, and 8 of the 13 deaths came while walking back to it. Three
-fixes for this were tried, did not help, and were removed.
+fixes for this were tried, did not help, and were removed. Riding slowly, tried
+later, does help (below).
 
 ### How much do the manager's choices matter?
 
@@ -74,17 +75,50 @@ Picking *at random* from the same list shows what those decisions are worth:
 | job 2, 80 episodes each | random choices | hand-written choices |
 |---|---|---|
 | got the bike | 39 | 61 |
-| **delivered it** | **12** | **39** |
+| **delivered it** | **9** | **39** |
 | died | 35 | 13 |
-| median steps when delivered | 7,590 | 5,360 |
+| median steps when delivered | 7,890 | 5,360 |
 
-The choices matter (p < 0.0001). But 12 deliveries with no sensible
-decisions at all also show how much the planner and the rules carry.
+The choices matter (p < 0.0001). The 9 deliveries with no sensible decisions
+at all are what the planner and the rules achieve by themselves.
 
-The first version of this measurement was wrong: it read 25 of 80. In 20 of
-those the random player had answered the first phone instead of the second and
-been paid for job 1, which the counter accepted. It now checks which job was
-paid. An agent trained to "get a job paid" would find the same shortcut.
+This measurement was wrong twice. It first read 25 of 80, but in 20 of those
+the random player had answered the first phone and been paid for job 1. It then
+read 12, of which 3 were paid by a taxi job: some borrowed cars are taxis, and
+a taxi offers work of its own. Pay now counts only at the intended job's
+garage. An agent trained to "get a job paid" would find the same shortcuts.
+
+### Could better decisions do more?
+
+Before training a manager, it is worth knowing whether there is anything to
+learn. In 45 new episodes the game was copied at 136 of the manager's decisions.
+Each copy took one of the possible choices, and the hand-written manager
+finished the episode. Promising choices were then repeated 24 times with fresh
+randomness, because the best of several lucky draws always looks good.
+
+Of 24 promising decisions, two held up. Both are at the moment the bike is
+picked up:
+
+| situation | hand-written choice | best alternative |
+|---|---|---|
+| just back on the bike | drive off: 4 of 24, mostly killed nearby | wait: **23 of 24** |
+| in the borrowed car beside the bike | get out: 2 of 24, mostly never on the bike | drive on: **20 of 24** |
+
+Making either into a rule would not help: over all the sampled moments of the
+same kind, waiting and driving on did no better than the usual choice. The
+right decision depends on what is around the player, which is the kind of thing
+a learned manager could pick up.
+
+**Riding the bike slowly** was tested over whole episodes on new seeds. It
+delivers 158 of 320 against 127 of 320 (p = 0.02). The bike throws its rider
+less often (1.9 times instead of 2.6 per episode with the bike), and no time is
+lost. The gain showed in both halves of the test, 78 against 61 and 80 against
+66 of 160, but neither half would have settled it alone. The hand-written manager now
+always does this; the other results in this chapter are from before the change.
+
+**On new seeds that manager, riding at full speed, delivers 40%, not 49%.** The 39 of 80
+above was measured on the five seeds used while fixing it. The gap could be
+chance (p = 0.16), but 127 of 320 is the fairer number.
 
 ## Job 3
 

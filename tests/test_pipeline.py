@@ -925,12 +925,27 @@ def test_options():
     check("menu: no car to take before a job is held",
           not mgr.menu(dict(on_foot, no_job=1))[TAKE1]
           and mgr.menu(dict(on_foot, no_job=0))[TAKE1])
-    from run_scripted import job_at
+    from run_scripted import job_at, paid_elsewhere
+    check("a taxi job's pay is not job 2's", paid_elsewhere(2, 4560, 13112)
+          and not paid_elsewhere(2, 7072, 502)
+          and not paid_elsewhere(1, 7393, 6710))
     from summarize import delivered
     paid = dict(end='paid', job_at_start=False, accepted_at=9)
     check("pay for another job is not a delivery", job_at((3488, 2144)) == 2
           and delivered(dict(paid, wrong_job=False))
           and not delivered(dict(paid, wrong_job=True)))
+    riding = dict(mgr.prev, mode=_IN_CAR, target=(7072.0, 544.0))
+    bike = ScriptedManager(roadmap=rm3)
+    bike.reset(car_info)
+    bike.final = riding['target']
+    slow = bike.pick(riding) == SLOW
+    elsewhere = bike.pick(dict(riding, target=(7328.0, 6688.0))) == DRIVE
+    bike.taken = True            # got back on with a take: still the bike
+    back_on = bike.pick(dict(riding, cars=[(1, riding['x'], riding['y'], 0)])) == SLOW
+    check("job 2's bike is ridden slowly, and only to Diego's",
+          slow and elsewhere and back_on)
+    bike.taken, bike.slow_bike = False, False
+    check("--no-slow-bike rides at full speed", bike.pick(riding) == DRIVE)
     opt = mgr._run(TAKE2, on_foot)
     check("menu: take2 is the second nearest", opt.goal == (800.0, 600.0)
           and mgr.taking == 1, str(opt.goal))
@@ -940,6 +955,17 @@ def test_options():
         mgr.act(car_info)
     check("menu: a new choice after HOLD steps", mgr.item == SLOW
           and mgr.option.max_speed is not None, str(mgr.choices))
+
+    # The arrow moves on the step a leg ends well: the policy is asked again.
+    mgr = MenuManager(roadmap=rm3)
+    mgr.reset(car_info)
+    asked = []
+    for goal in ((1200.0, 600.0), (1200.0, 600.0), (7072.0, 544.0)):
+        mgr.final, mgr.log = goal, [("drive_to", goal, "success", 2)]
+        mgr.pick(dict(mgr.prev, mode=_IN_CAR, target=goal))
+        asked.append(len(mgr.choices))
+    check("menu: asked again when the arrow moves as a leg ends",
+          asked == [1, 1, 2] and mgr.item == SLOW, str(asked))
 
     # Blocked behind a stopped car with avoid on: back off, release, pull out.
     d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)

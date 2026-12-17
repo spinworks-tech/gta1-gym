@@ -94,16 +94,16 @@ from the opening, 9,000 steps, the same five seeds:
 
 | | random choices | scripted choices |
 |---|---|---|
-| **delivered** | **12/80** (2, 2, 4, 2, 2) | **39/80** (7, 9, 7, 7, 9) |
+| **delivered** | **9/80** (2, 1, 3, 2, 1) | **39/80** (7, 9, 7, 7, 9) |
 | got the bike | 39/80 | 61/80 |
 | died / arrested / timed out / failed | 35 / 9 / 22 / 2 | 13 / 6 / 21 / 1 |
-| median steps when delivered | 7,590 | 5,360 |
+| median steps when delivered | 7,890 | 5,360 |
 | `enter_exit` share of actions (mean) | 1.4% | 1.7% |
 
-The difference is clear (p < 0.0001). The 12 are what the planner, the
+The difference is clear (p < 0.0001). The 9 are what the planner, the
 workers and the fixed rules achieve with no sensible choices on top.
 
-**A wrong number on the way.** The first random run read 25/80. 20 of
+**Two wrong numbers on the way.** The first random run read 25/80. 20 of
 those were job 1: the menu offered cars before a job was held, which the
 scripted manager never does with `--cars 3`, so the player drove up to the
 phones from another side and answered the wrong one, and pay for any job
@@ -111,12 +111,81 @@ counted as a delivery. The menu now follows `--cars`, `run_scripted.py`
 logs which park job was taken, and `summarize.py` does not count pay for
 another one. The scripted job 2 runs were rechecked: the 26, 36 and 39
 of 80 are all job 2, and one early 5/16 was really 4/16 (corrected
-below). **A manager trained on "a job was paid" would find the same
-shortcut: reward the intended job only.**
+below). The second run was then published as 12/80, but 3 of those were
+paid for a *taxi* job: a borrowed taxi offers one, and its target takes
+over the arrow. Pay now counts only within 400 units of the intended
+job's garage (true deliveries land within 191). **A manager trained on "a
+job was paid" would find the same shortcuts: reward the intended job
+only.**
 
-Next: `try_choices.py` forks job 2 episodes at the manager's choices and
-plays every allowed item from the same state, to measure whether any
-choice beats the scripted one before anything is trained.
+## Is there anything to gain from better choices? (2026-12-17, issue #9, `runs/options/tries/`)
+
+Measured before training anything. `try_choices.py` plays job 2 with the
+scripted manager, forks the process at some of its choices, takes one
+allowed item in each copy and lets the scripted manager finish. Every item
+is thus judged from the same game state, by deliveries. One copy per
+choice keeps the original randomness; all 160 of those replayed the
+original episode exactly.
+
+**Screen:** 45 new episodes (seeds 20000-20044), 6% of the choices after
+the phone, every allowed item, 4 copies each: 136 choices, 1,904 tries.
+An alternative beat the scripted item by 2 or more of 4 at 24 choices;
+shuffling the results gives 23, so on its own this shows nothing. Over all
+choices, getting out of the vehicle early is worse (122/264 against
+167/264); no other item differs clearly from the scripted one.
+
+**Confirm:** those 24 choices, 24 fresh copies per item. Two choices hold
+up (p < 0.0001, 37 comparisons); the rest do not:
+
+| moment, both at the bike's pick-up | scripted item | best alternative |
+|---|---|---|
+| back on the bike, arrow still on it (seed 20009, t 4,879) | `drive` 4/24, 20 died | `wait` **23/24** |
+| borrowed car 39 units from the bike (seed 20010, t 3,832) | `exit` 2/24, 21 timed out, mostly never on the bike | `drive` **20/24** |
+
+Neither is a rule. Over every screened choice on the bike with the arrow
+still on it, `wait` did no better than `drive` (41/60 against 46/60), and in
+the borrowed car beside it `drive` did no better than `exit` (7/16 against
+9/16). What is right depends on what is around the player. The 6% sample
+says such moments exist, not how often; and it changes one choice at a
+time, so it cannot see gains that take several.
+
+**Riding the bike slowly all the way** is the one longer change tested,
+suggested by the screen (56/64 against 49/64 for one choice). Full episodes,
+ten new seeds, 32 each (`runs/options/slow_bike/`, `tries/own_s*`):
+
+| | full speed | bike at 12 units per step |
+|---|---|---|
+| delivered, seeds 30000-34000 | 61/160 (14, 11, 12, 9, 15) | 78/160 (15, 19, 18, 13, 13), p = 0.07 |
+| delivered, seeds 40000-44000 | 66/160 (12, 16, 10, 16, 12) | 80/160 (14, 13, 18, 20, 15), p = 0.14 |
+| **delivered, both** | **127/320** | **158/320**, p = 0.02 |
+| got the bike | 211 | 226 |
+| delivered, of those with the bike | 127/211 | 158/226, p = 0.04 |
+| falls per episode with the bike | 2.6 | 1.9 |
+| died with the bike | 37 | 26 |
+| median steps when delivered | 5,735 | 5,080 |
+
+It costs no time, and it is now the default. `--no-slow-bike` gives the
+manager behind every earlier job 2 number in this file, including the menu
+gate and the choice test above (`try_choices.py` has the same flag). Job 1 is
+untouched: 320 of 320 episodes identical to the earlier runs (304 delivered).
+
+**How the first half came to need a second.** The first version, a menu
+policy, gave 82/160 (p = 0.02) but did not always ride slowly. Replaying it as
+the default showed two gaps. The menu missed an arrow that moved on the very
+step a leg ended, and kept the old choice for up to 150 steps; the policy is
+now asked then too. And a thrown rider who gets straight back on counts as
+having borrowed the bike, so the next leg ran at full speed. With both closed
+the same seeds gave 78/160, too weak to decide, so the second half was run on
+untouched seeds, with the rule set beforehand that slow riding stays only if it
+delivers more there as well. The menu and the plain manager again play
+identical episodes (job 2 160/160 on the final code, job 1 320/320). The
+random-choice runs and the choice test were made before these fixes.
+
+**At full speed the scripted rate on new seeds is 40% (127/320), not the 49%
+(39/80) of the five seeds it was developed on.** The gap is within chance (p =
+0.16), but compare with the new-seed number from here on. The bar set for the
+learned manager (97/160) assumed 49%; with slow riding the manager is at 49%
+on new seeds, and a clear gain (p < 0.05) needs about 98/160.
 
 ## Job 2 from the opening with a borrowed car (2026-12-09, `runs/options/jobs_grid/`)
 

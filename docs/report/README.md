@@ -25,13 +25,13 @@ addressed.
   hand-written one (299 against 297 of 320), but only with a hand-written
   rule on top that keeps it from hitting police cars.
 - **Other jobs.** With the game's city map for route planning, the same
-  options finish job 2 in 39 of 80 episodes from the opening. Jobs 3 and 4
+  options finish job 2 in 158 of 320 episodes from the opening. Jobs 3 and 4
   have not been finished.
 
 The best agent here is therefore mostly written by hand. What has been shown
 is that the structure works, and how much of it one learned part can
 replace. The manager, the part that decides what to do next, is not learned
-yet. Its decisions do matter: made at random, they finish job 2 in 12 of 80
+yet. Its decisions do matter: made at random, they finish job 2 in 9 of 80
 episodes instead of 39.
 
 ## How the agent is built
@@ -125,8 +125,11 @@ Status on 2026-12-17.
 | random play | 1/160 | 0/40 | not run |
 | Dreamer run 5, flat and learned | 13/160 | 0/40 | not run |
 | options, learned driver + police rule | 299/320 | 67/80 | not run |
-| options on the city map, random choices | not run | not run | 12/80 |
+| options on the city map, random choices | not run | not run | 9/80 |
 | **options, hand-written, city map** | **304/320** | **71/80** | **39/80** |
+
+On new seeds the hand-written agent of that table finishes job 2 in 127 of 320
+episodes. It now rides the bike slowly, which raises that to 158 of 320 (chapter 7).
 
 Job 2 episodes are 9,000 steps long, because the trip to its first target
 alone covers about 17,000 units.

@@ -24,6 +24,15 @@ from options import read, rel_angle  # noqa: E402
 ENTER_EXIT = 12
 # Where the arrow first points after each park phone is answered.
 FIRST_TARGETS = {1: (10720, 6240), 2: (3488, 2144), 3: (10208, 8544), 4: (864, 14112)}
+# Where a park job pays: Dulli's garage, Diego's garage.
+PAID_AT = {1: (7328, 6688), 2: (7072, 544)}
+
+
+def paid_elsewhere(job, x, y):
+  """Pay that arrived away from the job's garage is another job's: a
+  borrowed taxi can offer one of its own. Job pay lands within 191 units."""
+  at = PAID_AT.get(job)
+  return at is not None and math.hypot(x - at[0], y - at[1]) > 400
 
 
 def job_at(target):
@@ -96,7 +105,10 @@ def run_episode(env, mgr, length, trace=None):
       start=name, length=n, ret=0.0, shaping=0.0,
       game_score=int(info.get('score', 0)) - score0, job_at_start=job0,
       accepted_at=accepted_at, job=job,
-      wrong_job=job is not None and job != mgr.booth + 1, max_stage=int(info.get('mission_stage', 0)),
+      wrong_job=(job is not None and job != mgr.booth + 1
+                 or end == 'paid' and not job0
+                 and paid_elsewhere(mgr.booth + 1, mgr.prev['x'], mgr.prev['y'])),
+      max_stage=int(info.get('mission_stage', 0)),
       min_goal_dist=round(min_goal, 1), enter_exit_frac=round(ee / max(n, 1), 4),
       in_vehicle_frac=round(car / max(n, 1), 4), learned_frac=round(learned / max(n, 1), 4),
       end=end, legs=legs,
@@ -110,7 +122,7 @@ def read_state(info):
 
 def _worker(job):
   (start, seed, episodes, out, length, trace, sticky, cars, police, worker,
-   greedy, shield, booth, grid, menu) = job
+   greedy, shield, booth, grid, menu, slow_bike) = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -135,7 +147,7 @@ def _worker(job):
     cls, kw = MenuManager, dict(policy=scripted if menu == 'scripted' else uniform(seed))
   mgr = cls(roadmap=roadmap, walkmap=walkmap, ram=env.ram if cars else None,
                         take_cars='job' if cars == 3 else cars > 1, police=police, worker=policy,
-                        shield=shield, booth=booth, **kw)
+                        shield=shield, booth=booth, slow_bike=slow_bike, **kw)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -185,6 +197,10 @@ def main():
   ap.add_argument('--menu', choices=('scripted', 'random'), default=None,
                   help='pick from the manager menu (menu.py): the scripted '
                   'choices (same episodes as without --menu) or random ones')
+  ap.add_argument('--slow-bike', action=argparse.BooleanOptionalAction,
+                  default=True,
+                  help='ride job 2\'s bike to Diego\'s at 12 units per step; '
+                  '--no-slow-bike reproduces the runs before 2026-12-17')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
@@ -193,7 +209,8 @@ def main():
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
            args.length, args.trace, args.sticky, args.cars, args.police,
            args.worker and os.path.abspath(args.worker), args.greedy, args.shield,
-           args.booth, args.grid and os.path.abspath(args.grid), args.menu)
+           args.booth, args.grid and os.path.abspath(args.grid), args.menu,
+           args.slow_bike)
           for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])

@@ -103,7 +103,8 @@ def _worker(job):
   policy = Brancher(env, seed, args.rate, args.reps, args.salt, points)
   mgr = MenuManager(roadmap=Roadmap.from_grid(args.grid),
                     walkmap=Roadmap.from_grid(args.grid, walk=True), ram=env.ram,
-                    take_cars='job', booth=args.booth, policy=policy)
+                    take_cars='job', booth=args.booth, policy=policy,
+                    slow_bike=args.slow_bike)
   code = 1
   try:
     stats = run_episode(env, mgr, args.length)
@@ -131,6 +132,8 @@ def main():
   ap.add_argument('--reps', type=int, default=4, help='copies per item')
   ap.add_argument('--salt', type=int, default=0, help='change it for fresh randomness')
   ap.add_argument('--points', default=None, help='try these choices and items only')
+  ap.add_argument('--slow-bike', action=argparse.BooleanOptionalAction, default=True,
+                  help='--no-slow-bike: the manager the 2026-12-17 choices were tried on')
   ap.add_argument('--procs', type=int, default=15)
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
