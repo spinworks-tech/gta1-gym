@@ -454,9 +454,9 @@ observation (`CarTracker`, 148 features; old checkpoints still load with
 episodes (v3: 297, 25).** Without the shield it still rear-ends the
 patrol car at three times its speed: 84 of 90 wanted onsets, traced.
 More job-route training (run 4) and a per-step penalty for closing on a
-police car (run 5, `--follow-penalty`) made it worse. That penalty is
-charged only ~0.7 times per 1k steps, because training rarely puts the
-worker behind a patrol car. Fix the exposure (e.g. relocate the patrol
+police car (run 5, `--follow-penalty`) both got wanted more often. That
+penalty came to only ~0.6 reward per 1k steps against ~51 of progress
+reward: training rarely puts the worker behind a patrol car. Fix the exposure (e.g. relocate the patrol
 car ahead of us at the start), not the reward.
 
 **Jobs 2-4 probed (2026-12-08):** none can be finished with what
