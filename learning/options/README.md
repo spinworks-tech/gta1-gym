@@ -323,8 +323,8 @@ door, (7393-7470, 6664-6722).
 ## Probe: jobs 2-4 (2026-12-08, `runs/options/jobs/`, `runs/options/jobs_at/`)
 
 **None of jobs 2-4 can be finished with what exists now. The road map
-covers only job 1's area (x 4,544-9,120, y 6,464-12,128), and every
-target in jobs 2-4 lies outside it.** `Roadmap.plan` returns `None`,
+covers only job 1's area (x 6,464-12,160, y 4,544-9,152), and no
+target of jobs 2-4 is on a cell of it.** `Roadmap.plan` returns `None`,
 so `walk_to` and `drive_to` head straight at the target and wedge on
 the first wall.
 
@@ -733,7 +733,7 @@ run 5). Random and run 5 numbers are from `learning/dreamer-cdp/README.md`.
 | start | random | Dreamer run 5 | scripted options | median steps to pay |
 |---|---|---|---|---|
 | route far (846 units) | 0/40 | 15/70 | **20/20** | 118 |
-| in Jimmy's car (~3,400 by road) | 0/40 | 0/40 | **17/20** | 949 |
+| in Jimmy's car (~3,400 straight, ~8,700 by road) | 0/40 | 0/40 | **17/20** | 949 |
 | job 1 accepted | 0/40 | 0/44 | **11/20** | 2,576 |
 | game opening | 0/40 | 0/45 | **6/20** | 3,787 |
 | `enter_exit` share of actions | 7% | 6% | **0.0-0.4%** | |

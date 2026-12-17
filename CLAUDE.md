@@ -461,7 +461,7 @@ car ahead of us at the start), not the reward.
 
 **Jobs 2-4 probed (2026-12-08):** none can be finished with what
 exists now. All their targets lie off the road map (it covers x
-4,544-9,120, y 6,464-12,128). Job 2's bike trips job 1's "get out at
+6,464-12,160, y 4,544-9,152). Job 2's bike trips job 1's "get out at
 the target" rule, job 3 needs a drive to (11744, 2272) and then a bomb,
 and job 4's arrow points at the drop-off, not the cabs. Details:
 `learning/options/README.md` "Probe: jobs 2-4".
@@ -471,7 +471,7 @@ and job 4's arrow points at the drop-off, not the cabs. Details:
 `run_scripted.py --grid` plans on it: road-first for driving, pavement
 then road then field (never below ground) on foot. Job 1, 40 sticky
 episodes x 4 starts x seeds 1000/3000: 304/320 vs v3's 295/320 (p =
-0.20), opening 71/80 vs 61/80 (p = 0.06), and 25-45% fewer steps at
+0.20), opening 71/80 vs 61/80 (p = 0.06), and 20-47% fewer steps at
 every start. It covers the whole city, so jobs 2-4 are plannable.
 Details: `learning/options/README.md` "Result: city map planner".
 Jobs 2-3 on it: job 2 delivers 8/8 from the bike to Diego's; job 3's
