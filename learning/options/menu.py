@@ -23,9 +23,10 @@ is left, running from an armed bomb, and enter_exit exists only inside
 enter, take and exit.
 """
 
+import math
 import random
 
-from manager import (DRIVE, ENTER, EXIT, ITEMS, PULL_OUT, SLOW, TAKE1, TAKE2, TAKE3,
+from manager import (DRIVE, ENTER, EXIT, GOAL_MATCH, ITEMS, PULL_OUT, SLOW, TAKE1, TAKE2, TAKE3,
                      WAIT, WALK, ScriptedManager)
 from options import IN_CAR
 
@@ -58,6 +59,7 @@ class MenuManager(ScriptedManager):
     self.answer = None           # a new choice made in the middle of a leg
     self.t_item = 0              # when the policy was last asked
     self.offers = (False, False)   # enter / take were on the menu last time
+    self.goal = None             # the arrow's goal at the last pick
     self.special = False         # carrying out a detour: ask again after it
     self.choices = []            # (t, item, mid, mask)
 
@@ -86,9 +88,13 @@ class MenuManager(ScriptedManager):
     offers = (mask[ENTER], mask[TAKE1])
     new = any(now and not was for now, was in zip(offers, self.offers))
     self.offers = offers
+    # A leg can end on the very step the arrow moves: a success, not a
+    # preemption, so the log alone does not show the move.
+    moved = self.goal is not None and math.dist(self.goal, self.final) > GOAL_MATCH
+    self.goal = self.final
     if self.answer is not None:
       self.item, self.answer = self.answer, None
-    elif (self.item is None or self.item in WHOLE or not mask[self.item] or new
+    elif (self.item is None or self.item in WHOLE or not mask[self.item] or new or moved
         or self.special or not self.log or self.log[-1][2] != 'success'
         or st['mode'] == IN_CAR and (self.reached or self.wrong_at is not None)
         or self.t - self.t_item >= HOLD):

@@ -498,11 +498,19 @@ alight. Details:
 lets a policy pick from a masked list (walk, enter, take1-3, drive,
 drive_slow, pull_out, exit, wait); `run_scripted.py --menu scripted` plays
 the same 400 episodes as without it. `--menu random` delivers job 2 in
-12/80 against the scripted 39/80 (p < 0.0001). A first run said 25/80: 20
-were job 1, answered at the wrong phone. Count and reward only the
-intended job (`wrong_job` in stats.jsonl). `try_choices.py` forks episodes
+9/80 against the scripted 39/80 (p < 0.0001). Earlier counts of 25 and 12
+included job 1 and taxi jobs (a borrowed taxi offers its own). Count and
+reward only the intended job (`wrong_job` in stats.jsonl; pay must land at
+the job's garage). `try_choices.py` forks episodes
 at a choice to compare items from the same state; the core maps PS1 RAM as
 shared memory, so a fork's RAM must be restored in the parent.
+
+**Choice test (2026-12-17):** of 136 job 2 choices tried from the same
+state, two have a much better item (2-4/24 -> 20-23/24), both at the bike's
+pick-up, and no fixed rule covers them. Riding the bike slowly
+delivers 158/320 against 127/320 on new seeds 30000-44000 (p = 0.02) and is
+now the default; `--no-slow-bike` gives the old manager, which every earlier
+job 2 number (39/80 included) comes from. **The job 2 baseline is 158/320 (49%).**
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),

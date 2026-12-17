@@ -14,7 +14,8 @@ with a job held. Without the job test, a random walk from the opening
 counted once: a chain of doubling carnage bonuses (+1,000 ... +16,000
 in 200 steps, on foot, no phone answered) trips the pay rule. Pay for a
 job other than the one asked for (`--booth`) does not count either: a
-random menu player answered job 1's phone in 28 of 80 job 2 episodes.
+random menu player answered job 1's phone in 28 of 80 job 2 episodes, and
+borrowed taxis offer jobs of their own.
 """
 
 import collections

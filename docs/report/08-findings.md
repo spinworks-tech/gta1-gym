@@ -62,12 +62,13 @@ mattered. (Chapter 6.)
 ## On other jobs (Q4)
 
 **11. The options carry over as far as the arrow leads.** With a city-wide map
-the same agent finishes job 2 in about half of its episodes. Jobs 3 and 4 need
+the same agent finishes job 2 in about half of its episodes (158 of 320). Jobs 3 and 4 need
 abilities it does not have. (Chapter 7.)
 
 **12. The manager's decisions matter in job 2.** Random choices from the same
-list deliver 12 of 80, the hand-written ones 39. Whether better choices than the
-hand-written ones exist is not known yet. (Chapter 7.)
+list deliver 9 of 80, the hand-written ones 39. At a few moments a different
+decision turns an almost certain failure into an almost certain delivery, but
+no fixed rule says when. (Chapter 7.)
 
 ## On method
 
@@ -81,4 +82,10 @@ exposed Dreamer's trick from the summary numbers, without watching a video.
 
 **15. Check which goal was reached, not only that one was.** Random play of the
 manager's list first seemed to finish job 2 in 25 of 80 episodes; 20 of those
-were a different, easier job. (Chapter 7.)
+were a different, easier job, and the corrected run still counted 3 taxi jobs.
+(Chapter 7.)
+
+**16. Test on episodes that were not used for development.** The hand-written
+manager finishes job 2 in 49% of the episodes it was developed on and in 40% of
+new ones. The gap may be chance, but the second number is the one to
+beat. (Chapter 7.)

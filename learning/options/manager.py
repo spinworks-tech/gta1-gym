@@ -103,6 +103,9 @@ FLEE_STEPS = 200
 CAREFUL_WORDS = ('bomb', 'explosives')
 CAREFUL_SPEED = 8.0
 SLOW_SPEED = 12.0            # menu item drive_slow (full throttle is ~20)
+# Job 2's bike throws its rider at full speed. Ridden to Diego's garage at
+# drive_slow it is delivered in 158 of 320 episodes instead of 127.
+DIEGO = (7072.0, 544.0)
 
 
 # The menu a manager picks from (issue #9): what to do next, not where to
@@ -116,7 +119,8 @@ ITEMS = ('walk', 'enter', 'take1', 'take2', 'take3', 'drive', 'drive_slow',
 class ScriptedManager:
 
   def __init__(self, roadmap=None, ram=None, take_cars=True, police=True,
-               worker=None, shield=False, booth=0, walkmap=None):
+               worker=None, shield=False, booth=0, walkmap=None,
+               slow_bike=True):
     self.booth = booth       # which park phone to answer (0 = job 1, west)
     self.roadmap = roadmap or Roadmap.load()
     self.careful = False
@@ -138,6 +142,7 @@ class ScriptedManager:
     self.take_cars = take_cars
     self.option = None
     self.slow = False        # menu item drive_slow: cap the speed
+    self.slow_bike = slow_bike   # ride job 2's bike to Diego's at drive_slow
     self.plan = []
     self.log = []            # (option name, goal, status, steps)
 
@@ -284,6 +289,16 @@ class ScriptedManager:
 
   def pick(self, st):
     """The scripted manager's choice from the menu."""
+    item = self._pick(st)
+    # Not self.taken: a thrown rider near the bike gets back on with a take,
+    # and the flag is only put right once the drive starts.
+    if (item == DRIVE and self.slow_bike
+        and math.hypot(st['target'][0] - DIEGO[0], st['target'][1] - DIEGO[1]) < 400.0
+        and not self._wrong_car(st, self.final)):
+      return SLOW
+    return item
+
+  def _pick(self, st):
     goal = self.final
     if st['mode'] == ON_FOOT:
       if self._fleeing(st) or self.wrong_at is not None:
