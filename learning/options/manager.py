@@ -17,7 +17,7 @@ import math
 
 from gta1env.ram import JOB_PAY as PAY, job_paid
 from options import (CarTracker, COAST, IN_CAR, ON_FOOT, DriveTo, EnterCar, ExitCar,
-                     Wait, WalkTo, dist, face_angle, read)
+                     PullOut, Wait, WalkTo, dist, face_angle, read)
 from roadmap import Roadmap
 
 ROW_MID = (7935.0, 8736.0)       # see embodied/envs/gta1.py
@@ -102,6 +102,15 @@ FLEE_DIST = 300.0
 FLEE_STEPS = 200
 CAREFUL_WORDS = ('bomb', 'explosives')
 CAREFUL_SPEED = 8.0
+SLOW_SPEED = 12.0            # menu item drive_slow (full throttle is ~20)
+
+
+# The menu a manager picks from (issue #9): what to do next, not where to
+# drive; waypoints stay with the planner. menu.py has the manager that
+# asks a policy; ScriptedManager.pick is the scripted answer.
+WALK, ENTER, TAKE1, TAKE2, TAKE3, DRIVE, SLOW, PULL_OUT, EXIT, WAIT = range(10)
+ITEMS = ('walk', 'enter', 'take1', 'take2', 'take3', 'drive', 'drive_slow',
+         'pull_out', 'exit', 'wait')
 
 
 class ScriptedManager:
@@ -128,6 +137,7 @@ class ScriptedManager:
     self.ram = ram           # env.ram, for the car records; None = no cars
     self.take_cars = take_cars
     self.option = None
+    self.slow = False        # menu item drive_slow: cap the speed
     self.plan = []
     self.log = []            # (option name, goal, status, steps)
 
@@ -171,7 +181,12 @@ class ScriptedManager:
 
   def _pick_car(self, st, goal):
     """Nearest car that is standing still within reach, or None."""
-    best = None
+    return next(iter(self._standing_cars(st, goal)), None)
+
+  def _standing_cars(self, st, goal):
+    """[(distance, slot, (x, y))] of the cars that may be taken, nearest
+    first (slot order on a tie)."""
+    out = []
     for k, x, y, _ in st['cars']:
       d = dist(st, (x, y))
       if (k in self.banned or d > TAKE_RANGE or d < 4.0
@@ -179,9 +194,8 @@ class ScriptedManager:
           or math.hypot(x - goal[0], y - goal[1]) < 64.0
           or any(math.hypot(x - jx, y - jy) < JOB_CAR_RADIUS for jx, jy in JOB_CARS)):
         continue
-      if best is None or d < best[0]:
-        best = (d, k, (x, y))
-    return best
+      out.append((d, k, (x, y)))
+    return sorted(out, key=lambda c: c[0])
 
   def _wrong_car(self, st, goal):
     """In a vehicle while the arrow points at a different car: this one
@@ -224,22 +238,97 @@ class ScriptedManager:
     return None
 
   def _choose(self, st):
+    """The next option: sync to the arrow, pick a menu item, carry it out."""
+    self._sync(st)
+    return self._run(self.pick(st), st)
+
+  def _sync(self, st):
+    """Follow the arrow; a goal that moved is a new phase."""
     goal = self.goal_of(st)
     if self.final is None or dist(st, goal) > 0 and math.hypot(
         goal[0] - self.final[0], goal[1] - self.final[1]) > GOAL_MATCH:
       self.plan, self.reached, self.waited = [], False, False
       self.exited = self.boarded = self.pulled = False
     self.final = goal
-    if st['mode'] == IN_CAR and self.wrong_at is not None:
+    if st['mode'] == ON_FOOT:
+      self.taken = self.boarded = False
+      self.taking = None
+
+  def _at_phones(self, goal):
+    return math.hypot(goal[0] - ROW_MID[0], goal[1] - ROW_MID[1]) < ROW_RADIUS
+
+  def _fleeing(self, st):
+    return self.bomb is not None and st['t_bomb'] < FLEE_STEPS and dist(
+        st, self.bomb) < FLEE_DIST
+
+  def _door_of(self, st, goal):
+    """The driver's door to walk to first (only by water), or None."""
+    if (not st['no_job'] and not self._at_phones(goal)
+        and dist(st, goal) <= DOOR_NEAR and self.door_ok
+        and self.walkmap.near_water(st['x'], st['y'])):
+      return self._door(st, goal)
+    return None
+
+  def _can_enter(self, st, goal):
+    """The arrow's vehicle is close enough to get into."""
+    return not st['no_job'] and not self._at_phones(goal) and (
+        dist(st, goal) <= 48.0 or self._door_of(st, goal) is not None)
+
+  def _can_take(self, st, goal):
+    """The standing cars that may be borrowed for the way to the goal."""
+    if not self.take_cars or self.take_cars == 'job' and st['no_job']:
+      return []
+    if dist(st, goal) <= TAKE_MIN or self.t < self.no_take_until:
+      return []
+    return self._standing_cars(st, goal)
+
+  def pick(self, st):
+    """The scripted manager's choice from the menu."""
+    goal = self.final
+    if st['mode'] == ON_FOOT:
+      if self._fleeing(st) or self.wrong_at is not None:
+        return WALK
+      if self._can_enter(st, goal):
+        return ENTER
+      # Walking is ~2 units per step: a long leg on foot costs most of
+      # the episode. Take a car that is standing nearby instead.
+      if self._can_take(st, goal):
+        return TAKE1
+      return WALK
+    if self.wrong_at is not None:
+      return EXIT
+    if not self.reached:
+      return DRIVE
+    if self.taken and not self.exited:
+      return EXIT              # a taken car: its job was the trip
+    # At the target in a vehicle and the arrow has not moved on: it
+    # wants us on foot (e.g. the target is another car). Wait first: the
+    # target lags a ctrl_mode flip by a few steps, and the door of a
+    # garage takes time to open.
+    if self.boarded and not self.pulled:
+      return DRIVE
+    if not self.waited:
+      return WAIT
+    if not self.exited:
+      return EXIT
+    # Already tried on foot and the arrow still points here: it wants
+    # the vehicle itself at the target (a garage): nose in and wait.
+    return DRIVE
+
+  def _run(self, item, st):
+    """The option that carries out a menu item from here."""
+    goal = self.final
+    self.slow = item == SLOW
+    if st['mode'] == IN_CAR and item == EXIT:
+      if self.wrong_at is None:
+        self.exited = True
       return ExitCar()
-    if st['mode'] == IN_CAR and self.reached and self.taken and not self.exited:
-      self.exited = True       # a taken car: its job was the trip
-      return ExitCar()
+    if st['mode'] == IN_CAR and item == WAIT:
+      self.waited = True
+      return Wait(budget=WAIT_STEPS)
+    if st['mode'] == IN_CAR and item == PULL_OUT:
+      return PullOut(self.final_goal())
     if st['mode'] == IN_CAR and self.reached:
-      # At the target in a vehicle and the arrow has not moved on: it
-      # wants us on foot (e.g. the target is another car). Wait first: the
-      # target lags a ctrl_mode flip by a few steps, and the door of a
-      # garage takes time to open.
       if self.boarded and not self.pulled:
         # The arrow is on the vehicle we sit in: roll on until it moves
         # on (which preempts this option) rather than sit still.
@@ -249,23 +338,13 @@ class ScriptedManager:
                  st['y'] + PULL_AWAY * math.sin(a))
         return DriveTo(ahead, radius=48.0, budget=WAIT_STEPS,
                        slow_radius=0.0, police=self.police,
-                       max_speed=CAREFUL_SPEED if self.careful else None)
-      if not self.waited:
-        self.waited = True
-        return Wait(budget=WAIT_STEPS)
-      if not self.exited:
-        self.exited = True
-        return ExitCar()
-      # Already tried on foot and the arrow still points here: it wants
-      # the vehicle itself at the target (a garage): nose in and wait.
+                       max_speed=CAREFUL_SPEED if self.careful else
+                       SLOW_SPEED if self.slow else None)
       return self._drive(self.final_goal(), radius=8.0, budget=LEG_BUDGET,
                          slow_radius=200.0, patient=200.0)
     if st['mode'] == ON_FOOT:
-      self.taken = self.boarded = False
-      self.taking = None
-      at_phones = math.hypot(goal[0] - ROW_MID[0], goal[1] - ROW_MID[1]) < ROW_RADIUS
-      if self.bomb is not None and st['t_bomb'] < FLEE_STEPS and dist(
-          st, self.bomb) < FLEE_DIST:
+      at_phones = self._at_phones(goal)
+      if self._fleeing(st):
         # The bomb is armed: run straight away from it first.
         dx, dy = st['x'] - self.bomb[0], st['y'] - self.bomb[1]
         d = math.hypot(dx, dy) or 1.0
@@ -273,39 +352,28 @@ class ScriptedManager:
                 self.bomb[1] + FLEE_DIST * 1.2 * dy / d)
         self.plan = []
         return WalkTo(away, radius=40.0, budget=60)
-      if self.wrong_at is not None:
-        wx, wy = self.wrong_at
-        self.wrong_at = None
+      wrong, self.wrong_at = self.wrong_at, None
+      if wrong is not None and item == WALK:
+        wx, wy = wrong
         ux, uy = goal[0] - wx, goal[1] - wy
         u = math.hypot(ux, uy) or 1.0
         far = (goal[0] + WRONG_FAR * ux / u, goal[1] + WRONG_FAR * uy / u)
         self.plan = []
         return WalkTo(far, radius=12.0, budget=200)
-      door = None
-      if not st['no_job'] and not at_phones and dist(st, goal) <= DOOR_NEAR:
-        if self.door_ok and self.walkmap.near_water(st['x'], st['y']):
-          door = self._door(st, goal)
-      if door is not None and dist(st, door) > DOOR_RADIUS:
-        # The arrow's vehicle: walk to its driver's door, not its middle
-        # (walking at job 3's truck slid the player round it into the
-        # water). A failed walk falls back to entering from where we are.
+      if item == ENTER:
         self.plan = []
-        self.door_walk = True
-        return WalkTo(door, radius=DOOR_RADIUS, budget=150)
-      if not st['no_job'] and not at_phones and (
-          dist(st, goal) <= 48.0 or door is not None):
-        self.plan = []
+        door = self._door_of(st, goal)
+        if door is not None and dist(st, door) > DOOR_RADIUS:
+          # The arrow's vehicle: walk to its driver's door, not its middle
+          # (walking at job 3's truck slid the player round it into the
+          # water). A failed walk falls back to entering from where we are.
+          self.door_walk = True
+          return WalkTo(door, radius=DOOR_RADIUS, budget=150)
         return EnterCar(goal)
-      if (self.take_cars and dist(st, goal) > TAKE_MIN
-          and self.t >= self.no_take_until
-          and not (self.take_cars == 'job' and st['no_job'])):
-        # Walking is ~2 units per step: a long leg on foot costs most of
-        # the episode. Take a car that is standing nearby instead.
-        car = self._pick_car(st, goal)
-        if car:
-          d, self.taking, xy = car
-          self.plan = []
-          return EnterCar(xy, budget=int(d / 1.5) + 120)
+      if item in (TAKE1, TAKE2, TAKE3):
+        d, self.taking, xy = self._can_take(st, goal)[item - TAKE1]
+        self.plan = []
+        return EnterCar(xy, budget=int(d / 1.5) + 120)
       # Walk along the roads too: buildings block straight lines.
       if not self.plan or self.plan[-1] != goal:
         vias = []
@@ -401,13 +469,13 @@ class ScriptedManager:
     self.option.start(st)
 
   def _drive(self, goal, **kw):
-    if self.taken and not self.careful:
+    if self.taken and not self.careful and not self.slow:
       # A borrowed car: steer round traffic, and pull out round a stopped
       # car instead of ramming it (job 2's jammed bridge at y ~2960).
       kw.setdefault('avoid', True)
       return DriveTo(goal, police=self.police, **kw)
-    if self.careful:
-      kw.setdefault('max_speed', CAREFUL_SPEED)
+    if self.careful or self.slow:
+      kw.setdefault('max_speed', CAREFUL_SPEED if self.careful else SLOW_SPEED)
       kw.setdefault('avoid', True)
       return DriveTo(goal, police=self.police, **kw)
     if (self.worker is not None and kw.get('passable', True)
@@ -416,6 +484,11 @@ class ScriptedManager:
       return LearnedDriveTo(goal, self.worker, self.roadmap, shield=self.shield,
                             police=self.police, **kw)
     return DriveTo(goal, police=self.police, **kw)
+
+  def _rechoose(self, st):
+    """Drop the running option for another? The scripted manager never
+    does: it picks when an option ends or the arrow moves."""
+    return False
 
   def executed(self, a):
     """Tell the running option which action the env really ran (sticky
@@ -460,6 +533,8 @@ class ScriptedManager:
       if status == 'running' and self.final is not None and math.hypot(
           goal[0] - self.final[0], goal[1] - self.final[1]) > GOAL_MATCH:
         status = 'preempted'   # the arrow moved on (job phase changed)
+      if status == 'running' and self._rechoose(st):
+        status = 'preempted'   # the manager changed its mind (menu.py)
       if status == 'running':
         self.prev = st
         return a

@@ -63,6 +63,61 @@ stateDiagram-v2
 | `exit_car` | coast, fwd, back, `enter_exit` | `ctrl_mode` 0 to 2 | budget |
 | `wait` | coast, fwd, back | budget elapsed | |
 
+## The menu: a manager that picks from a list (2026-12-17, issue #9, `runs/options/menu2/`)
+
+Step 1 of the learned manager. `menu.py` puts a policy in the scripted
+manager's place; nothing is trained yet. The policy picks one item, and
+the planner, the workers and the fixed rules carry it out:
+
+| item | on the list when |
+|---|---|
+| `walk` | on foot |
+| `enter` | on foot, the arrow's vehicle within reach, a job held |
+| `take1`, `take2`, `take3` | on foot, that many standing cars within reach and the goal is far (with `--cars 3`: a job held) |
+| `drive`, `drive_slow` (12 units per step), `pull_out`, `exit`, `wait` | in a vehicle |
+
+It is asked when a choice ends or a leg fails, when the arrow moves, when
+the drive reaches the target, when a vehicle comes within reach, and
+after 150 steps at the latest: 57-70 times per job 2 episode (medians per
+seed), against ~260 legs. No policy can override the police rule, the
+garage approach, the ban on borrowing job vehicles, leaving a borrowed
+car that is slower than walking, or running from an armed bomb, and
+`enter_exit` is pressed only inside enter, take and exit.
+
+**Gate: the scripted choices through the menu (`--menu scripted`) play the
+same episodes as the manager without it.** 400 of 400 are identical in
+every logged statistic: job 1 304/320, job 2 39/80. This needs the same
+seed and the same `--procs` as the baseline (process i plays seed + i).
+
+**What the choices are worth (`--menu random`: any allowed item).** Job 2
+from the opening, 9,000 steps, the same five seeds:
+
+| | random choices | scripted choices |
+|---|---|---|
+| **delivered** | **12/80** (2, 2, 4, 2, 2) | **39/80** (7, 9, 7, 7, 9) |
+| got the bike | 39/80 | 61/80 |
+| died / arrested / timed out / failed | 35 / 9 / 22 / 2 | 13 / 6 / 21 / 1 |
+| median steps when delivered | 7,590 | 5,360 |
+| `enter_exit` share of actions (mean) | 1.4% | 1.7% |
+
+The difference is clear (p < 0.0001). The 12 are what the planner, the
+workers and the fixed rules achieve with no sensible choices on top.
+
+**A wrong number on the way.** The first random run read 25/80. 20 of
+those were job 1: the menu offered cars before a job was held, which the
+scripted manager never does with `--cars 3`, so the player drove up to the
+phones from another side and answered the wrong one, and pay for any job
+counted as a delivery. The menu now follows `--cars`, `run_scripted.py`
+logs which park job was taken, and `summarize.py` does not count pay for
+another one. The scripted job 2 runs were rechecked: the 26, 36 and 39
+of 80 are all job 2, and one early 5/16 was really 4/16 (corrected
+below). **A manager trained on "a job was paid" would find the same
+shortcut: reward the intended job only.**
+
+Next: `try_choices.py` forks job 2 episodes at the manager's choices and
+plays every allowed item from the same state, to measure whether any
+choice beats the scripted one before anything is trained.
+
 ## Job 2 from the opening with a borrowed car (2026-12-09, `runs/options/jobs_grid/`)
 
 `run_scripted.py --grid --cars 3 --booth 1 --length 9000`: walk to the
@@ -74,7 +129,7 @@ is judged on 9,000-step episodes: the walk to the booth alone takes
 | change | job 2 delivered |
 |---|---|
 | `--cars 3`: take a car only once a job is held | 3/8 (seed 1000) |
-| leave a borrowed car slower than walking (300 units in 200 steps), ban it, walk 300 steps | 5/16 |
+| leave a borrowed car slower than walking (300 units in 200 steps), ban it, walk 300 steps | 4/16 (first published as 5/16; one was job 1) |
 | never borrow a job's own vehicle; borrowed cars steer round traffic and pull out round a stopped car | 8/32 |
 | got into the wrong car: get out, board the arrow's vehicle from its far side | **13/32** |
 
@@ -870,6 +925,5 @@ best episode stalled (862). At 200 it goes round via x ~8000 and delivers.
    road map of the wider city (job 2's bike fix is done), then job 3
    end to end; job 4 needs cab finding. On job 1 alone a learned
    manager can only re-learn v3's fixed sequence.
-5. **Learned manager** on mission reward only, choosing waypoints or
-   option+waypoint every K steps; the scripted one is the baseline and
-   the demonstration source.
+5. **Learned manager** on mission reward only, choosing from the menu
+   above; the scripted one is the baseline and the demonstration source.

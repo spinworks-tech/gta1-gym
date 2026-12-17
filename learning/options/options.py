@@ -576,6 +576,34 @@ class DriveTo(Option):
     return best
 
 
+class PullOut(Option):
+  """Back off, release, and pull out to the side the nearest car ahead is
+  not on (with none ahead: toward the goal). DriveTo._pull_out as an
+  option of its own, for the menu's pull_out (issue #9)."""
+  name = 'pull_out'
+  allowed = DriveTo.allowed
+  BACK_STEPS, OUT_STEPS = 10, 12
+
+  def __init__(self, toward):
+    super().__init__(None, 0.0, self.BACK_STEPS + self.OUT_STEPS + 1)
+    self.toward = toward
+
+  def start(self, st):
+    super().start(st)
+    ahead = DriveTo._ahead(self, st, 0.0, lane=60.0)
+    lat = ahead[1] if ahead else 0.0
+    left = rel_angle(st, self.toward) < 0 if abs(lat) < 6.0 else lat > 0
+    self.out = FWD_L if left else FWD_R
+
+  def _status(self, st):
+    return ('fail' if st['mode'] != IN_CAR else
+            'success' if self.t >= self.budget else 'running')
+
+  def _act(self, st):
+    return (BACK if self.t <= self.BACK_STEPS else
+            COAST if self.t == self.BACK_STEPS + 1 else self.out)
+
+
 class ExitCar(Option):
   """Get out of the vehicle: press enter_exit until ctrl_mode reads
   on-foot. Used when the arrow's target is reached in a vehicle that is

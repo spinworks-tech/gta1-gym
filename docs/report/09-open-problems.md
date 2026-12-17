@@ -7,11 +7,12 @@ What remains unanswered, in approximate order of expected value.
 ## A learned manager ([#9](https://github.com/spinworks-tech/gta1-gym/issues/9))
 
 The manager is still entirely hand-written, and chapter 7 shows the cost: each
-job needs new rules. A design is posted on #9; nothing has been trained yet. In short:
+job needs new rules. The list it will choose from is built and tested
+(chapter 7); nothing has been trained yet. The design, in short:
 
 - It chooses one option at a time from a list of those currently allowed. The
   route planner keeps choosing the roads.
-- It is paid for a delivery, plus a smaller amount the first time it gets into
+- It is paid for delivering the intended job, plus a smaller amount the first time it gets into
   the job's vehicle. The raw score is left out, because causing damage raises
   it.
 - It starts by imitating the hand-written manager and is then improved with
@@ -20,6 +21,13 @@ job needs new rules. A design is posted on #9; nothing has been trained yet. In 
   clear improvement needs 314. The condition is fixed in advance: at least 97
   of 160 new job 2 episodes if the hand-written manager stays at 49%, with
   job 1 no worse.
+
+**First, is there anything to gain?** Many job 2 failures happen while a
+decision is being carried out, such as the bike throwing its rider. The next
+experiment copies the game at the manager's decisions, plays each possible
+choice from the same moment, and lets the hand-written manager finish. If no
+choice beats the hand-written one, better workers are worth more than a learned
+manager.
 
 ## A driver that brakes for the police without being told
 

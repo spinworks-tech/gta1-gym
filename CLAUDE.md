@@ -494,6 +494,16 @@ slowly: getting out at speed slid it into the parked bikes and set job 2's bike
 alight. Details:
 `learning/options/README.md` "Job 2 from the opening with a borrowed car".
 
+**Manager menu (2026-12-17, issue #9 step 1):** `learning/options/menu.py`
+lets a policy pick from a masked list (walk, enter, take1-3, drive,
+drive_slow, pull_out, exit, wait); `run_scripted.py --menu scripted` plays
+the same 400 episodes as without it. `--menu random` delivers job 2 in
+12/80 against the scripted 39/80 (p < 0.0001). A first run said 25/80: 20
+were job 1, answered at the wrong phone. Count and reward only the
+intended job (`wrong_job` in stats.jsonl). `try_choices.py` forks episodes
+at a choice to compare items from the same state; the core maps PS1 RAM as
+shared memory, so a fork's RAM must be restored in the parent.
+
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),
 then a learned manager on mission reward only; the scripted manager is
