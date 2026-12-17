@@ -1,7 +1,7 @@
 # Learning to do a job in Grand Theft Auto (1997)
 
 A technical report on the work in this repository between 2026-11-26 and
-2026-12-14. Full tables and reproduction commands accompany each run under
+2026-12-17. Full tables and reproduction commands accompany each run under
 [learning/](../../learning/).
 
 ## Abstract
@@ -31,7 +31,8 @@ addressed.
 The best agent here is therefore mostly written by hand. What has been shown
 is that the structure works, and how much of it one learned part can
 replace. The manager, the part that decides what to do next, is not learned
-yet.
+yet. Its decisions do matter: made at random, they finish job 2 in 12 of 80
+episodes instead of 39.
 
 ## How the agent is built
 
@@ -111,7 +112,7 @@ before and after the other jobs of chapter 7.
 | 4 | [Dreamer: the first mission, and the limits of one policy](04-dreamer.md) | 11-29 → 12-01 | — | Q1 |
 | 5 | [Scripted options: the job delivered](05-scripted-options.md) | 12-01 → 12-08 | [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) [#15](https://github.com/spinworks-tech/gta1-gym/pull/15) | Q2 |
 | 6 | [A learned driver](06-learned-driver.md) | 12-03, 12-14 | [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) [#14](https://github.com/spinworks-tech/gta1-gym/pull/14) [#17](https://github.com/spinworks-tech/gta1-gym/pull/17) | Q3 |
-| 7 | [Other jobs](07-other-jobs.md) | 12-08 → 12-10 | [#15](https://github.com/spinworks-tech/gta1-gym/pull/15) [#16](https://github.com/spinworks-tech/gta1-gym/pull/16) | Q4 |
+| 7 | [Other jobs](07-other-jobs.md) | 12-08 → 12-10, 12-17 | [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) [#15](https://github.com/spinworks-tech/gta1-gym/pull/15) [#16](https://github.com/spinworks-tech/gta1-gym/pull/16) | Q4 |
 | 8 | [Findings](08-findings.md) | — | — | cross-cutting conclusions |
 | 9 | [Open problems](09-open-problems.md) | — | [#7](https://github.com/spinworks-tech/gta1-gym/issues/7) [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) | what remains unanswered |
 
@@ -124,6 +125,7 @@ Status on 2026-12-17.
 | random play | 1/160 | 0/40 | not run |
 | Dreamer run 5, flat and learned | 13/160 | 0/40 | not run |
 | options, learned driver + police rule | 299/320 | 67/80 | not run |
+| options on the city map, random choices | not run | not run | 12/80 |
 | **options, hand-written, city map** | **304/320** | **71/80** | **39/80** |
 
 Job 2 episodes are 9,000 steps long, because the trip to its first target

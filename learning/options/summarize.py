@@ -12,7 +12,9 @@ first N per env are an unbiased sample.
 Delivered = ended on pay (a one-step score jump of $15,000 or more)
 with a job held. Without the job test, a random walk from the opening
 counted once: a chain of doubling carnage bonuses (+1,000 ... +16,000
-in 200 steps, on foot, no phone answered) trips the pay rule.
+in 200 steps, on foot, no phone answered) trips the pay rule. Pay for a
+job other than the one asked for (`--booth`) does not count either: a
+random menu player answered job 1's phone in 28 of 80 job 2 episodes.
 """
 
 import collections
@@ -35,7 +37,8 @@ def wilson(k, n, z=1.96):
 
 
 def delivered(r):
-  return r['end'] == 'paid' and (r['job_at_start'] or r['accepted_at'] is not None)
+  return (r['end'] == 'paid' and not r.get('wrong_job')
+          and (r['job_at_start'] or r['accepted_at'] is not None))
 
 
 def load(d, first=None):

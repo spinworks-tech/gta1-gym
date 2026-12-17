@@ -65,12 +65,20 @@ mattered. (Chapter 6.)
 the same agent finishes job 2 in about half of its episodes. Jobs 3 and 4 need
 abilities it does not have. (Chapter 7.)
 
+**12. The manager's decisions matter in job 2.** Random choices from the same
+list deliver 12 of 80, the hand-written ones 39. Whether better choices than the
+hand-written ones exist is not known yet. (Chapter 7.)
+
 ## On method
 
-**12. How episodes are sampled can change the conclusion.** Repeated identical
+**13. How episodes are sampled can change the conclusion.** Repeated identical
 episodes made the first options result look half as good as it was. For job 2,
 two lucky seeds made early versions look better than they were. (Chapters 2, 7.)
 
-**13. Compare a shaped reward with the most it could honestly pay.** That check
+**14. Compare a shaped reward with the most it could honestly pay.** That check
 exposed Dreamer's trick from the summary numbers, without watching a video.
 (Chapter 4.)
+
+**15. Check which goal was reached, not only that one was.** Random play of the
+manager's list first seemed to finish job 2 in 25 of 80 episodes; 20 of those
+were a different, easier job. (Chapter 7.)

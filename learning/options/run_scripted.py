@@ -22,6 +22,14 @@ sys.path.insert(0, REPO)
 from options import read, rel_angle  # noqa: E402
 
 ENTER_EXIT = 12
+# Where the arrow first points after each park phone is answered.
+FIRST_TARGETS = {1: (10720, 6240), 2: (3488, 2144), 3: (10208, 8544), 4: (864, 14112)}
+
+
+def job_at(target):
+  """The park job whose first target the arrow is on, or None."""
+  return next((j for j, (x, y) in FIRST_TARGETS.items()
+               if math.hypot(target[0] - x, target[1] - y) < 150), None)
 
 
 def run_episode(env, mgr, length, trace=None):
@@ -30,7 +38,7 @@ def run_episode(env, mgr, length, trace=None):
   name = env.boot_state_names[env._boot_index]
   score0 = int(info.get('score', 0))
   n = ee = car = learned = 0
-  accepted_at = None
+  accepted_at = job = None
   end = 'timeout'
   job0 = not info.get('no_job', 1)
   min_goal = float('inf')
@@ -49,6 +57,8 @@ def run_episode(env, mgr, length, trace=None):
     if not job0 and accepted_at is None and not info.get('no_job', 1):
       accepted_at = n
     st = mgr.prev
+    if accepted_at is not None and job is None:
+      job = job_at(st['target'])
     g = mgr.goal_of(st)
     min_goal = min(min_goal, math.hypot(g[0] - st['x'], g[1] - st['y']))
     new = {}
@@ -77,15 +87,21 @@ def run_episode(env, mgr, length, trace=None):
   legs = {}
   for nm, _, status, _ in mgr.log:
     legs[f'{nm}_{status}'] = legs.get(f'{nm}_{status}', 0) + 1
+  extra = {}
+  if hasattr(mgr, 'choices'):
+    from manager import ITEMS
+    picks = [ITEMS[i] for _, i, _, _ in mgr.choices]
+    extra = dict(choices=len(picks), picks={k: picks.count(k) for k in ITEMS if k in picks})
   return dict(
       start=name, length=n, ret=0.0, shaping=0.0,
       game_score=int(info.get('score', 0)) - score0, job_at_start=job0,
-      accepted_at=accepted_at, max_stage=int(info.get('mission_stage', 0)),
+      accepted_at=accepted_at, job=job,
+      wrong_job=job is not None and job != mgr.booth + 1, max_stage=int(info.get('mission_stage', 0)),
       min_goal_dist=round(min_goal, 1), enter_exit_frac=round(ee / max(n, 1), 4),
       in_vehicle_frac=round(car / max(n, 1), 4), learned_frac=round(learned / max(n, 1), 4),
       end=end, legs=legs,
       max_wanted=wanted, cars_taken=mgr.cars_taken, end_pos=(round(mgr.prev['x']), round(mgr.prev['y'])),
-      end_mode=mgr.prev['mode'], messages=msgs)
+      end_mode=mgr.prev['mode'], messages=msgs, **extra)
 
 
 def read_state(info):
@@ -94,7 +110,7 @@ def read_state(info):
 
 def _worker(job):
   (start, seed, episodes, out, length, trace, sticky, cars, police, worker,
-   greedy, shield, booth, grid) = job
+   greedy, shield, booth, grid, menu) = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
   os.makedirs(out, exist_ok=True)
@@ -113,9 +129,13 @@ def _worker(job):
     from roadmap import Roadmap
     roadmap = Roadmap.from_grid(grid)
     walkmap = Roadmap.from_grid(grid, walk=True)
-  mgr = ScriptedManager(roadmap=roadmap, walkmap=walkmap, ram=env.ram if cars else None,
+  cls, kw = ScriptedManager, {}
+  if menu:
+    from menu import MenuManager, scripted, uniform
+    cls, kw = MenuManager, dict(policy=scripted if menu == 'scripted' else uniform(seed))
+  mgr = cls(roadmap=roadmap, walkmap=walkmap, ram=env.ram if cars else None,
                         take_cars='job' if cars == 3 else cars > 1, police=police, worker=policy,
-                        shield=shield, booth=booth)
+                        shield=shield, booth=booth, **kw)
   tf = open(os.path.join(out, 'trace.jsonl'), 'a') if trace else None
   with open(os.path.join(out, 'stats.jsonl'), 'a') as fh:
     for _ in range(episodes):
@@ -162,6 +182,9 @@ def main():
                   const='config/nyc_grid.npz',
                   help='plan on the city map grid from tools/map_grid.py '
                   'instead of config/roadmap.npz')
+  ap.add_argument('--menu', choices=('scripted', 'random'), default=None,
+                  help='pick from the manager menu (menu.py): the scripted '
+                  'choices (same episodes as without --menu) or random ones')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
@@ -170,7 +193,7 @@ def main():
   jobs = [(args.start, args.seed + i, k, os.path.join(os.path.abspath(args.out), f'env{i}'),
            args.length, args.trace, args.sticky, args.cars, args.police,
            args.worker and os.path.abspath(args.worker), args.greedy, args.shield,
-           args.booth, args.grid and os.path.abspath(args.grid))
+           args.booth, args.grid and os.path.abspath(args.grid), args.menu)
           for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])

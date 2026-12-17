@@ -899,6 +899,48 @@ def test_options():
     check("wrong car boarded: get out", got_out)
     check("wrong car boarded: walk to the far side", go_round)
 
+    # The menu (issue #9): the scripted choices through it are the scripted
+    # manager; a policy is held to the mask and may change its mind.
+    from manager import DRIVE, ENTER, EXIT, SLOW, TAKE1, TAKE2, WAIT, WALK
+    from menu import HOLD, MenuManager
+    plain, menu = ScriptedManager(roadmap=rm3), MenuManager(roadmap=rm3)
+    plain.reset(car_info), menu.reset(car_info)
+    same = all(plain.act(car_info) == menu.act(car_info) for _ in range(400))
+    check("menu: scripted choices play the same actions",
+          same and plain.log == menu.log and len(menu.choices) > 0)
+    mgr = MenuManager(roadmap=rm3)
+    mgr.reset(car_info)
+    mgr.final = (1200.0, 600.0)
+    in_car = mgr.menu(dict(mgr.prev, mode=_IN_CAR))
+    check("menu: in a car", in_car[DRIVE] and in_car[EXIT] and in_car[WAIT]
+          and not (in_car[WALK] or in_car[ENTER] or in_car[TAKE1]))
+    mgr.still = {1: (0, 0, 99), 2: (0, 0, 99)}
+    cars = [(1, 800.0, 600.0, 0), (2, 650.0, 600.0, 0)]
+    on_foot = dict(mgr.prev, mode=_ON_FOOT, cars=cars)
+    mgr.final = (4000.0, 600.0)
+    m = mgr.menu(on_foot)
+    check("menu: on foot, two cars to take", m[WALK] and m[TAKE1] and m[TAKE2]
+          and not (m[TAKE2 + 1] or m[ENTER] or m[DRIVE]))
+    mgr.take_cars = 'job'
+    check("menu: no car to take before a job is held",
+          not mgr.menu(dict(on_foot, no_job=1))[TAKE1]
+          and mgr.menu(dict(on_foot, no_job=0))[TAKE1])
+    from run_scripted import job_at
+    from summarize import delivered
+    paid = dict(end='paid', job_at_start=False, accepted_at=9)
+    check("pay for another job is not a delivery", job_at((3488, 2144)) == 2
+          and delivered(dict(paid, wrong_job=False))
+          and not delivered(dict(paid, wrong_job=True)))
+    opt = mgr._run(TAKE2, on_foot)
+    check("menu: take2 is the second nearest", opt.goal == (800.0, 600.0)
+          and mgr.taking == 1, str(opt.goal))
+    mgr = MenuManager(roadmap=rm3, policy=lambda m, st, mask, mid: SLOW if mid else DRIVE)
+    mgr.reset(car_info)
+    for _ in range(HOLD + 2):
+        mgr.act(car_info)
+    check("menu: a new choice after HOLD steps", mgr.item == SLOW
+          and mgr.option.max_speed is not None, str(mgr.choices))
+
     # Blocked behind a stopped car with avoid on: back off, release, pull out.
     d = DriveTo((2000.0, 1000.0), radius=50.0, budget=300, avoid=True)
     blocked = dict(st, cars=[(5, 1040.0, 1000.0, 256)], police=[], wanted=0)
