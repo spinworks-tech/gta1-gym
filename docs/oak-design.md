@@ -1,6 +1,6 @@
 This page records why the options agent in [`learning/options/`](https://github.com/spinworks-tech/gta1-gym/tree/main/learning/options) is built the way it is: the decisions, what each one was a response to, and what was tried and dropped. Results and how to run it are in the [README there](https://github.com/spinworks-tech/gta1-gym/blob/main/learning/options/README.md). The plan it follows is [discussion #3](https://github.com/spinworks-tech/gta1-gym/discussions/3); progress is in [#4](https://github.com/spinworks-tech/gta1-gym/discussions/4).
 
-Status, 2026-12-04: the manager is scripted (v3, with the police rule on by default: 155 of 160 deliveries over four starts). The first learned part is a PPO `drive_to` worker ([#14](https://github.com/spinworks-tech/gta1-gym/pull/14)): with v3's police rule as a shield it ties the scripted worker, 288/320 against 297/320 (p = 0.26). "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
+Status, 2026-12-17: the manager is scripted. Planning on the game's own city map, it delivers job 1 in 304 of 320 episodes (four starts, two seeds) and job 2 from the game opening in 39 of 80 ([#15](https://github.com/spinworks-tech/gta1-gym/pull/15), [#16](https://github.com/spinworks-tech/gta1-gym/pull/16)). The learned part is a PPO `drive_to` worker ([#14](https://github.com/spinworks-tech/gta1-gym/pull/14), [#17](https://github.com/spinworks-tech/gta1-gym/pull/17)): with the police rule as a shield it ties the scripted worker on job 1, 299/320 against 297/320 (p = 0.88, both on the older road map). The learned manager ([#9](https://github.com/spinworks-tech/gta1-gym/issues/9)) is designed but not built. "OaK" here means the options part of Sutton's Options and Knowledge architecture: sub-policies with their own goals and termination conditions, and a higher level that chooses among them.
 
 ## The problem it answers
 
@@ -14,7 +14,7 @@ Job 1 in GTA 1 is: walk to a phone, walk 3,800 units to a car, get in, drive 3,4
 ```mermaid
 flowchart TD
   RAM["PS1 RAM, read every step<br/>position, in-vehicle flag, arrow target,<br/>score, wanted, car records<br/>(incl. police cars)"]
-  MAP["Road map<br/>driven cells + driven moves, A* waypoints"]
+  MAP["Map<br/>the game's city map, or driven cells + moves;<br/>A* waypoints"]
   MGR["Manager<br/>picks the option and its goal,<br/>preempts when the arrow moves"]
   OPT["Option<br/>goal, termination from RAM, step budget,<br/>action mask"]
   WRK["Worker policy inside the option<br/>scripted, or PPO for drive_to"]
@@ -76,17 +76,19 @@ Known traps with the arrow, each of which cost a bug:
 
 ### 5. The scripted workers see what a learned worker would see
 
-Heading, bearing to the goal, distance, speed, and (since v3) the positions and headings of police cars. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have: a learned `drive_to` gets the police cars as input too. That turned out to be not quite enough: the PPO worker sees police cars' positions but not their speed, and rear-ends the slow patrol car (279/320 alone, 288/320 with the police rule as a shield). Car velocities are the next input to add.
+Heading, bearing to the goal, distance, speed, and (since v3) the positions and headings of police cars. No lookahead into game internals beyond that. The point of the scripted version is to be a baseline and a source of demonstrations, so it should not solve the problem with information its replacement will not have: a learned `drive_to` gets the police cars as input too. That turned out to be not quite enough: the PPO worker sees police cars' positions but not their speed, and rear-ends the slow patrol car (279/320 alone, 288/320 with the police rule as a shield). Adding car velocities ([#17](https://github.com/spinworks-tech/gta1-gym/pull/17)) did not cure it: 292/320 alone, 299/320 with the shield, and 84 of 90 traced wanted levels still began with hitting the patrol car. Training on the job's route more often, and a per-step penalty for closing on a police car, both led to more wanted levels. The likely reason is exposure: training rarely puts the worker behind a patrol car. So the police rule stays as a hand-written safety layer.
 
-### 6. The road map is experience, not level data
+### 6. The road map began as experience; the city map replaced it
 
-No disc parsing. Every in-vehicle position in the Dreamer replay buffers is on a drivable surface, so a histogram of them on a 32-unit grid is a map. Three refinements, each from a specific stall:
+The first map needed no level data. Every in-vehicle position in the Dreamer replay buffers is on a drivable surface, so a histogram of them on a 32-unit grid is a map. Three refinements, each from a specific stall:
 
 - **Record moves, not just cells.** Two driven cells can have a fence between them. A cell-to-neighbour move that no car ever made costs 25 times more.
 - **Trust well-driven cells more.** Cost 1 for 8+ visits, 8 for 2-7, 16 for one.
 - **Stay off the edge.** Cells next to undriven ones cost more: they are pavements and gaps a car only just fits through.
 
 The planner is A\*. The manager skips a waypoint only when the straight line to the next one stays on driven cells.
+
+That map covers only job 1's part of the city, and every target of jobs 2-4 lies outside it. `run_scripted.py --grid` plans on the PC version's city map instead (`tools/map_grid.py`; you supply the file, it is not in the repo). On job 1 it delivers 304/320 against 295/320 (p = 0.20) in 25-45% fewer steps, and it made job 2 possible ([#15](https://github.com/spinworks-tech/gta1-gym/pull/15)). The driven map is still the default, and what the learned worker was trained and tested on.
 
 ### 7. Evaluation has to manufacture its own variance
 
@@ -116,7 +118,8 @@ The pedestrian reader (`read_peds`) is in the code but no worker uses it yet.
 
 | idea | result | why it is off |
 |---|---|---|
-| Take a standing car instead of walking | 16/40 from the opening, against 31/40 walking | The borrowed car stalls on the next leg; car slots keep stale positions and no liveness byte is known |
+| Take a standing car instead of walking, job 1 | 16/40 from the opening, against 31/40 walking | The borrowed car stalls on the next leg; car slots keep stale positions and no liveness byte is known. Job 2 does borrow one (`--cars 3`), only once a job is held: its bike is too far to walk to |
+| Drop the police shield from the learned `drive_to` | 292/320 without, 299/320 with; wanted in 53 episodes against 20 | Seeing car speeds is not enough; see decision 5 |
 | Steer round and lift off for a car ahead | 35-37/40 with, 37/40 without | No measurable effect; when wanted, slowing is what gets you arrested |
 | Shaping toward the arrow target (Dreamer run 1) | farmed: 302 against a ceiling of 145 | The target is a function of the player's own state |
 | Annealing a hackable bonus to zero | behaviour persisted | Nothing penalises it afterwards |
@@ -124,7 +127,8 @@ The pedestrian reader (`read_peds`) is in the code but no worker uses it yet.
 ## Open questions
 
 - **What is left after the police rule?** 5 failures in 160: 2 arrests at wanted 1 near the garage, 3 timeouts from the opening where the walk to the car ran late. Walking speed (about 2 units per step) is now the bigger limit from the opening.
-- **What should a learned manager choose?** A waypoint every K steps, or an option plus a waypoint. The second is closer to OaK and has a much smaller action space.
+- **What should a learned manager choose?** Proposed in [#9](https://github.com/spinworks-tech/gta1-gym/issues/9): one option from a masked menu, with waypoints left to the planner. Job 1 has little room left, so job 2 is the test.
+- **Why does job 2 fail half the time?** In the latest 80 episodes, 19 never get the bike and 22 get it but do not deliver. The bike throws its rider about 2.6 times per episode that reaches it.
 - **How short must a `drive_to` leg be to learn?** Partly answered: PPO trained on routes 300-800 units away, handed out leg by leg as the manager does, learned to drive them faster than the scripted worker (7.8 against 6.4 destinations per 1,000 steps). Progress-only shaping had failed from 3,400.
 - **Where does knowledge go?** The "K" in OaK is a model of what each option does. The road map is a hand-built instance of it for `drive_to`. A learned option model would replace the map.
 
@@ -134,8 +138,8 @@ In suggested order:
 
 1. [#10](https://github.com/spinworks-tech/gta1-gym/issues/10) Re-run random and Dreamer baselines with sticky actions, so every arm is measured the same way. Done.
 2. [#6](https://github.com/spinworks-tech/gta1-gym/issues/6) Find pedestrian and police positions in RAM to cut arrests. Done (v3 police rule, arrests 12 → 2).
-3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination. First version merged ([#14](https://github.com/spinworks-tech/gta1-gym/pull/14)); open until it matches v3 without the shield.
-4. [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) Learned manager on mission reward only.
+3. [#8](https://github.com/spinworks-tech/gta1-gym/issues/8) Learned `drive_to` worker behind the same mask and termination. Closed ([#14](https://github.com/spinworks-tech/gta1-gym/pull/14), [#17](https://github.com/spinworks-tech/gta1-gym/pull/17)): it ties v3 with the police shield. The original goal, matching it without the shield, was not met.
+4. [#9](https://github.com/spinworks-tech/gta1-gym/issues/9) Learned manager on mission reward only. Next; design proposed, no code yet.
 5. [#7](https://github.com/spinworks-tech/gta1-gym/issues/7) Car-slot liveness and car damage, then retry taking a car on foot.
 6. [#11](https://github.com/spinworks-tech/gta1-gym/issues/11) Re-record the videos with the v3 manager.
 

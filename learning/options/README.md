@@ -436,15 +436,15 @@ in 37 episodes against run 3's 14 (p = 0.0002). It learned to push past.
 `drive_env.closing_on_police`) charges 0.02 × closing speed on every step
 a police car is ahead in our lane inside v3's follow zone (the
 `DriveTo._hold` geometry). It is a penalty, so it cannot be farmed.
-Following at the patrol car's speed then pays more than overtaking it.
-It changed nothing: wanted in 90 episodes against run 4's 77 (p = 0.28).
-In training it was charged 0.66 per 1,000 steps, against about 74 of
-progress reward, so the worker spent only a few steps per few thousand
-in the follow zone.
+It did not help: wanted in 90 episodes against run 4's 77 (p = 0.28).
+Over the last 300 training episodes it cost 0.6 reward per 1,000 steps,
+against 51 of progress reward. That is about 30 units of closing on a
+police car per 1,000 steps, or a few steps in the follow zone.
 
 **Reading.** Runs 2, 4 and 5 changed the reward or the route mix, and
-each was worse. The bottleneck is how rarely training puts the worker
-behind a patrol car, not what the reward says when it does. A curriculum
+each got wanted more often than the run it built on. The likely
+bottleneck is how rarely training puts the worker behind a patrol car,
+not what the reward says when it does. A curriculum
 would make the rare case common: writing a car record's position
 relocates the car, so the patrol car could start 100-200 units ahead in
 our lane. It is untried. It needs placement on road, and the patrol car's
