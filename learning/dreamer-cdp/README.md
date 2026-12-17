@@ -204,7 +204,7 @@ the car. In-vehicle time is 0.1-0.4% of steps. It learned "press
 it from inside too; once out nothing pays, so it never learns to drive.
 The delivery (+20000) never happened in 239 training episodes, and random
 driving gains only ~2 shaping per episode toward a garage 3,400 units away
-by road: the reward for driving is too hard to find.
+(about 8,700 by road): the reward for driving is too hard to find.
 
 ## Run 3 (2026-11-30): route start states, 1M env steps
 

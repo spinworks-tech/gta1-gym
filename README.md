@@ -487,7 +487,9 @@ it is easy to get a confidently wrong answer.
 
 Each training approach that has actually been run is written up under
 [learning/](learning/) with its config, its results and its failure
-modes, so the reasoning behind the current defaults is recoverable:
+modes, so the reasoning behind the current defaults is recoverable. The
+[technical report](docs/report/README.md) tells the whole story in one place:
+what was tried, what worked, and what is still open.
 
 | | |
 |---|---|

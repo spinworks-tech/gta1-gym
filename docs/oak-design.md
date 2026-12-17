@@ -4,7 +4,7 @@ Status, 2026-12-17: the manager is scripted. Planning on the game's own city map
 
 ## The problem it answers
 
-Job 1 in GTA 1 is: walk to a phone, walk 3,800 units to a car, get in, drive 3,400 units by road, park in a garage. Five Dreamer runs with one flat policy over 14 buttons never delivered from the car's starting spot. Two things kept going wrong:
+Job 1 in GTA 1 is: walk to a phone, walk 3,800 units to a car, get in, drive to a garage 3,400 units away (about 8,700 by road), park in it. Five Dreamer runs with one flat policy over 14 buttons never delivered from the car's starting spot. Two things kept going wrong:
 
 - **Every movement reward was hacked.** Three for three. The worst attractor is the `enter_exit` button: toggling in and out of a car teleports the sprite, and any distance-based bonus pays for it.
 - **The task is long and the reward is sparse.** 4,500 steps per episode, two payments (+5,000 and +20,000), nothing in between that cannot be farmed.
@@ -88,7 +88,7 @@ The first map needed no level data. Every in-vehicle position in the Dreamer rep
 
 The planner is A\*. The manager skips a waypoint only when the straight line to the next one stays on driven cells.
 
-That map covers only job 1's part of the city, and every target of jobs 2-4 lies outside it. `run_scripted.py --grid` plans on the PC version's city map instead (`tools/map_grid.py`; you supply the file, it is not in the repo). On job 1 it delivers 304/320 against 295/320 (p = 0.20) in 25-45% fewer steps, and it made job 2 possible ([#15](https://github.com/spinworks-tech/gta1-gym/pull/15)). The driven map is still the default, and what the learned worker was trained and tested on.
+That map covers only job 1's part of the city, and no target of jobs 2-4 is on it. `run_scripted.py --grid` plans on the PC version's city map instead (`tools/map_grid.py`; you supply the file, it is not in the repo). On job 1 it delivers 304/320 against 295/320 (p = 0.20) in 20-47% fewer steps, and it made job 2 possible ([#15](https://github.com/spinworks-tech/gta1-gym/pull/15)). The driven map is still the default, and what the learned worker was trained and tested on.
 
 ### 7. Evaluation has to manufacture its own variance
 
