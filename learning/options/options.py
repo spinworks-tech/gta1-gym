@@ -256,6 +256,7 @@ class Option:
 class WalkTo(Option):
   name = 'walk_to'
   allowed = frozenset({COAST, FWD, BACK, LEFT, RIGHT, FWD_L, FWD_R})
+  wide = True    # the wider walk-round (run_scripted.py --no-walk-fix: the old one)
 
   def __init__(self, goal, radius=16.0, budget=1500, no_wander=False):
     super().__init__(goal, radius, budget)
@@ -292,10 +293,20 @@ class WalkTo(Option):
       self.settle -= 1
     elif self.t > 6 and self.moved(5) < 3.0:
       # Blocked (a wall, or a car that stopped against us and honks).
-      # Back away, then try walking round on alternating sides.
+      # Back away, then try walking round.
       self.bumps += 1
-      turn = LEFT if self.bumps % 2 else RIGHT
-      self.maneuver = [BACK] * 8 + [turn] * 2 + [FWD] * 20
+      if self.no_wander or st.get('no_job') or not self.wide:
+        # Near the park phones a long sidestep can reach the wrong booth
+        # (they are 64 units apart): 61 of 320 job 2 episodes did job 1.
+        turn = LEFT if self.bumps % 2 else RIGHT
+        self.maneuver = [BACK] * 8 + [turn] * 2 + [FWD] * 20
+      else:
+        # Square off and go further each time, twice to a side: a short
+        # sidestep to alternating sides undid itself, and the flank of a
+        # stopped car pinned players for hundreds of steps (job 2: about
+        # 10% of all steps, in most timeouts).
+        turn = LEFT if (self.bumps - 1) // 2 % 2 == 0 else RIGHT
+        self.maneuver = [BACK] * 8 + [turn] * 4 + [FWD] * (20 + 10 * min(self.bumps - 1, 4))
       return self.maneuver.pop(0)
     rel = rel_angle(st, self.goal)
     if abs(rel) > 0.9:

@@ -122,9 +122,11 @@ def read_state(info):
 
 def _worker(job):
   (start, seed, episodes, out, length, trace, sticky, cars, police, worker,
-   greedy, shield, booth, grid, menu, slow_bike) = job
+   greedy, shield, booth, grid, menu, slow_bike, walk_fix) = job
   from gta1env.env import GTA1Config, GTA1Env
   from manager import ScriptedManager
+  from options import WalkTo
+  WalkTo.wide = walk_fix
   os.makedirs(out, exist_ok=True)
   env = GTA1Env(GTA1Config(
       frameskip=4, episode_steps=length, noop_max=30, sticky_prob=sticky, grayscale=True,
@@ -201,6 +203,9 @@ def main():
                   default=True,
                   help='ride job 2\'s bike to Diego\'s at 12 units per step; '
                   '--no-slow-bike reproduces the runs before 2026-12-17')
+  ap.add_argument('--walk-fix', action=argparse.BooleanOptionalAction, default=True,
+                  help='a blocked walk squares off and goes further round, twice '
+                  'to a side; --no-walk-fix gives the runs before 2026-12-18')
   ap.add_argument('--out', required=True)
   args = ap.parse_args()
   os.chdir(REPO)
@@ -210,7 +215,7 @@ def main():
            args.length, args.trace, args.sticky, args.cars, args.police,
            args.worker and os.path.abspath(args.worker), args.greedy, args.shield,
            args.booth, args.grid and os.path.abspath(args.grid), args.menu,
-           args.slow_bike)
+           args.slow_bike, args.walk_fix)
           for i, k in enumerate(per) if k]
   if len(jobs) == 1:
     _worker(jobs[0])

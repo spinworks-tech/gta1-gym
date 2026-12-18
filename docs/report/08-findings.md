@@ -62,7 +62,7 @@ mattered. (Chapter 6.)
 ## On other jobs (Q4)
 
 **11. The options carry over as far as the arrow leads.** With a city-wide map
-the same agent finishes job 2 in about half of its episodes (158 of 320). Jobs 3 and 4 need
+the same agent finishes job 2 in more than half of its episodes (92 of 160). Jobs 3 and 4 need
 abilities it does not have. (Chapter 7.)
 
 **12. The manager's decisions matter in job 2.** Random choices from the same
@@ -89,3 +89,8 @@ were a different, easier job, and the corrected run still counted 3 taxi jobs.
 manager finishes job 2 in 49% of the episodes it was developed on and in 40% of
 new ones. The gap may be chance, but the second number is the one to
 beat. (Chapter 7.)
+
+**17. Replay the decisive moments before learning anything.** The two decisions
+where a different choice helped most both came down to a worker problem: a bike
+pulling away towards stopped cars, and a walker pinned by one. Fixing the walker
+helped more than any choice. (Chapter 7.)

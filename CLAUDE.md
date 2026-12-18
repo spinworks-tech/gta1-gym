@@ -510,7 +510,15 @@ state, two have a much better item (2-4/24 -> 20-23/24), both at the bike's
 pick-up, and no fixed rule covers them. Riding the bike slowly
 delivers 158/320 against 127/320 on new seeds 30000-44000 (p = 0.02) and is
 now the default; `--no-slow-bike` gives the old manager, which every earlier
-job 2 number (39/80 included) comes from. **The job 2 baseline is 158/320 (49%).**
+job 2 number (39/80 included) comes from.
+
+**Walk fix (2026-12-18):** replaying the two moments showed a stopped car
+pinning a walking player. That was 10% of all job 2 time and most timeouts.
+`walk_to` now squares off and goes further round, twice to a side (the old
+short sidestep alternated sides and undid itself); before a job is held it
+keeps the short one, or it answers the neighbouring booth.
+`--no-walk-fix` gives the old walk. **The job 2 baseline is 92/160 (58%) on
+seeds 50000-54000; a learned manager needs ~110/160 on new seeds.**
 
 **Next** (GitHub discussion #3; plan in TODO.md): learned workers behind
 the same masks and terminations (short-leg `drive_to` on road-map goals),
