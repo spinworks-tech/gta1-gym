@@ -23,7 +23,7 @@ agent was tried on each job:
 
 | job | what it asks | result |
 |---|---|---|
-| 2 | fetch a motorbike, take it to a garage | **158 of 320** from the opening, riding the bike slowly (39 of 80 before); 8 of 8 when started beside the bike |
+| 2 | fetch a motorbike, take it to a garage | **92 of 160** from the opening on new seeds (39 of 80 before the two fixes below); 8 of 8 when started beside the bike |
 | 3 | drive a truck bomb to a police station, run, then meet Tommy | never finished; the bomb goes off in 2 to 4 of 8 episodes started beside the truck |
 | 4 | collect two yellow cabs | never got past the phone: the arrow points at the drop-off, not at a cab |
 
@@ -119,6 +119,25 @@ always does this; the other results in this chapter are from before the change.
 **On new seeds that manager, riding at full speed, delivers 40%, not 49%.** The 39 of 80
 above was measured on the five seeds used while fixing it. The gap could be
 chance (p = 0.16), but 127 of 320 is the fairer number.
+
+**What happens at the two moments.** Replaying them with the surroundings
+logged explained both. Driving off at once rolls the bike a short way straight
+ahead first, because the arrow is still on it; from there its route crosses two
+cars standing in the road, and the rider is thrown beside them. Waiting lets
+the arrow move on, and the bike starts on the planned route instead. At the
+other moment the player, out of the borrowed car, walks into a car that has
+stopped in the lane, and stays pinned against its side for the rest of the
+episode.
+
+**Pinned walks.** That last failure turned out to be common: over 320
+episodes, players stood pinned for 200 steps or more 500 times, about a tenth of
+all the time played, and in 69 of the 75 timeouts. The walker's way round an
+obstacle was too short to clear a car and switched sides every try, undoing
+itself. Making it turn square, go further each time and try each side twice
+raised deliveries on new seeds from 73 to 92 of 160 (p = 0.04), with job 1
+unchanged. Its first version went wrong near the phones: the longer sidestep
+reached the neighbouring booth and answered job 1 in 61 of 320 episodes, so
+before a job is held the walker keeps the old short sidestep.
 
 ## Job 3
 

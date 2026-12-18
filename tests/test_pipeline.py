@@ -584,6 +584,21 @@ def test_options():
     # enter_exit is not in drive_to's action set.
     check("enter_exit masked in drive_to", 12 not in DriveTo.allowed)
     check("enter_exit masked in walk_to", 12 not in WalkTo.allowed)
+    from options import LEFT, RIGHT, ON_FOOT
+    on_foot = dict(st, mode=ON_FOOT)
+    w = WalkTo((1000.0, 2000.0), radius=16.0)
+    w.start(on_foot)
+    sides = []
+    for _ in range(4):
+        w.hist, w.t, w.settle, w.maneuver = [(1000.0, 1000.0)] * 12, 20, 0, []
+        w._act(on_foot)
+        sides.append((w.maneuver[7], len(w.maneuver)))
+    check("walk_to blocked: each side twice, further each time",
+          [k for k, _ in sides] == [LEFT, LEFT, RIGHT, RIGHT]
+          and [n for _, n in sides] == [31, 41, 51, 61], str(sides))
+    w.hist, w.t, w.settle, w.maneuver = [(1000.0, 1000.0)] * 12, 20, 0, []
+    w._act(dict(on_foot, no_job=1))
+    check("walk_to blocked before a job: the short sidestep", len(w.maneuver) == 29)
 
     # On the last leg to a park phone a walk-round stops once it faces
     # away (it answered the neighbouring booth); elsewhere it runs on.

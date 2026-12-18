@@ -25,7 +25,7 @@ addressed.
   hand-written one (299 against 297 of 320), but only with a hand-written
   rule on top that keeps it from hitting police cars.
 - **Other jobs.** With the game's city map for route planning, the same
-  options finish job 2 in 158 of 320 episodes from the opening. Jobs 3 and 4
+  options finish job 2 in 92 of 160 new episodes from the opening. Jobs 3 and 4
   have not been finished.
 
 The best agent here is therefore mostly written by hand. What has been shown
@@ -129,7 +129,8 @@ Status on 2026-12-17.
 | **options, hand-written, city map** | **304/320** | **71/80** | **39/80** |
 
 On new seeds the hand-written agent of that table finishes job 2 in 127 of 320
-episodes. It now rides the bike slowly, which raises that to 158 of 320 (chapter 7).
+episodes. Riding the bike slowly and walking round stopped cars have raised that
+to 92 of 160 on further new seeds (chapter 7).
 
 Job 2 episodes are 9,000 steps long, because the trip to its first target
 alone covers about 17,000 units.

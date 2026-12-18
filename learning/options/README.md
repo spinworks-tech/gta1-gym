@@ -185,7 +185,58 @@ random-choice runs and the choice test were made before these fixes.
 (39/80) of the five seeds it was developed on.** The gap is within chance (p =
 0.16), but compare with the new-seed number from here on. The bar set for the
 learned manager (97/160) assumed 49%; with slow riding the manager is at 49%
-on new seeds, and a clear gain (p < 0.05) needs about 98/160.
+on new seeds, and a clear gain (p < 0.05) needs about 98/160. That bar was
+raised again by the walking fix below.
+
+## What the two moments were, and a walking fix (2026-12-18, `runs/options/moments/`, `runs/options/walk/`)
+
+The two choices that held up in the confirm run were replayed with the
+manager of that run (all 98 copies ended as before), logging the cars and
+people near the player for 400 steps and saving screenshots.
+
+- **Back on the bike, `drive` 4/24 against `wait` 23/24.** With the arrow
+  still on the bike, `drive` first rolls the bike straight ahead (the
+  pull-away), here south onto the pavement; the route from there cuts
+  across two cars standing in the road about 200 units east. In all 24
+  copies the rider is thrown beside them, and in 18 dies there walking back.
+  Waiting ~18 steps lets the arrow move to Diego's first; the bike then
+  starts on the planned route and passes north of the cars.
+- **Borrowed car beside the bike, `exit` 2/24 against `drive` 20/24.** A
+  gang member sits on the job's bike. After getting out, the walk is routed
+  down to the pavement and back, and a car that stopped in the lane pins the
+  player against its flank: 392 steps on foot, still for ~60% of them,
+  never on the bike, 21 timeouts. Driving on, the rider takes the bike ~150
+  units away and stops, and the player follows and takes it.
+
+**Pinned walks were 10% of all job 2 time.** Over the 320 slow-bike
+episodes, a walk with the player held within 30 units for 200 steps or more
+happened 500 times, 277,000 steps in all, in 69 of the 75 timeouts. They
+cluster round the bike and by the jammed bridge at y ~2960. `walk_to`'s
+recovery backed off 8 steps, turned ~45° and walked 20 steps, alternating
+sides: too short to clear a car's flank, and each try undid the last.
+
+**The fix:** turn ~90° (4 steps), walk 20, 30, 40, 50, 60 steps on
+successive tries, two tries to a side before switching. Before a job is held
+the old short sidestep stays: the first version also used it on the way to
+the park phones, and 61 of 320 job 2 episodes then answered job 1's booth,
+64 units away. `--no-walk-fix` gives the old walk (it reproduces seed
+30000's 32 episodes exactly).
+
+| job 2, 32 episodes per seed | old walk | walk fix |
+|---|---|---|
+| seeds 30000-44000 (used to find and fix it) | 158/320 | 166/320, p = 0.58 |
+| **seeds 50000-54000, untouched** | 73/160 (12, 20, 15, 10, 16) | **92/160** (19, 21, 12, 17, 23), p = 0.04 |
+| pinned walks, untouched seeds | 246 (142,000 steps) | 12 (9,000 steps) |
+| timeouts / died / arrested, untouched seeds | 40 / 30 / 15 | 13 / 28 / 27 |
+| median steps when delivered, untouched seeds | 5,129 | 5,062 |
+
+Job 1: 305/320 against 304/320. As set beforehand, the fix stays because it
+also delivers more on the untouched seeds. It turns timeouts into deliveries,
+but also into deaths and arrests: on the development seeds deaths rose from 53
+to 73 (p = 0.06), on the untouched ones they did not (30 to 28).
+
+**The job 2 baseline is now 92/160 (58%) on seeds 50000-54000.** A learned
+manager needs about 110/160 on further new seeds to be clearly better.
 
 ## Job 2 from the opening with a borrowed car (2026-12-09, `runs/options/jobs_grid/`)
 

@@ -27,8 +27,10 @@ decisions out of 136 where another choice turns 2 to 4 deliveries of 24 into 20
 to 23, both at the bike's pick-up. How common such moments are is not known,
 and the manager would need to see the traffic around it to recognise them. The
 condition above also needs resetting: it assumed 49%. The hand-written manager
-now rides the bike slowly and reaches 49% on new episodes (158 of 320), so a
-learned one needs about 98 of 160 to be clearly better.
+now rides the bike slowly, walks round stopped cars, and reaches 58% on new
+episodes (92 of 160), so a learned one needs about 110 of 160 to be clearly
+better. Replaying the two moments (chapter 7) showed that both came down to
+where the bike or the player was relative to stopped cars.
 
 ## A driver that brakes for the police without being told
 
@@ -43,7 +45,8 @@ open.
 with it (chapter 7). The fall from the bike is the largest single problem.
 Riding slowly reduces it and raises deliveries from 127 to 158 of 320 new
 episodes, without costing time. It is now the default, but 2 falls per episode
-remain.
+remain. Walking round stopped cars properly turned most timeouts into
+deliveries; the deaths and arrests that are left are the next largest group.
 
 ## Knowing which cars are there ([#7](https://github.com/spinworks-tech/gta1-gym/issues/7))
 
