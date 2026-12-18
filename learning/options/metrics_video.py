@@ -8,11 +8,19 @@ waypoints left, score) and the tally of option terminations so far. Also
 writes `<out>.metrics.jsonl`, one row per step, for charts.
 
 Deterministic: `--seed N --episode K` is episode K of run_scripted.py's
-worker seed N. Game frames are copyrighted: keep outputs in media/.
+worker seed N, given the same --booth, --cars, --grid, --sticky and --length
+(env i of a --procs run has seed N+i). Game frames are copyrighted: keep
+outputs in media/.
 
   .venv/bin/python learning/options/metrics_video.py \
       --start config/mission_states/job1_in_car.state --seed 1001 \
       --out media/oak_wip_in_car.mp4
+
+Job 2 from the opening, as evaluated:
+
+  .venv/bin/python learning/options/metrics_video.py \
+      --start config/boot.state --booth 1 --cars 3 --grid --sticky 0.1 \
+      --length 9000 --seed 51004 --episode 2 --out media/job2.mp4
 """
 
 import argparse
@@ -34,6 +42,8 @@ FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
 BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 GARAGE = (7328.0, 6688.0)
 CAR = (10720.0, 6240.0)
+DIEGO = (7072.0, 544.0)
+BIKE = (3488.0, 2144.0)
 
 
 def goal_label(mgr, opt):
@@ -44,6 +54,10 @@ def goal_label(mgr, opt):
     return "Dulli's garage"
   if math.dist(g, CAR) < 80:
     return "Jimmy's car"
+  if math.dist(g, DIEGO) < 80:
+    return "Diego's garage"
+  if math.dist(g, BIKE) < 80:
+    return "the job's motorbike"
   if abs(g[1] - 8734) < 40 and 7800 < g[0] < 8100:
     return 'phone booth'
   if mgr.plan and opt.goal == mgr.plan[0]:
@@ -121,20 +135,19 @@ class Panel:
     d.text((x, y), 'OPTION TERMINATIONS (from RAM)', font=self.tiny, fill=INK2)
     y += 18
     tally = m['tally']
-    for name in ('walk_to', 'enter_car', 'drive_to', 'exit_car', 'wait'):
-      s, f, p = tally.get(f'{name}_success', 0), tally.get(f'{name}_fail', 0), tally.get(f'{name}_preempted', 0)
+    i = 0                    # two columns: the panel is 480 high
+    for name in ('walk_to', 'enter_car', 'drive_to', 'exit_car', 'pull_out', 'wait'):
+      s, f, p = (tally.get(f'{name}_{k}', 0) for k in ('success', 'fail', 'preempted'))
       if s or f or p or name == m['opt']:
-        d.text((x, y), name, font=self.small, fill=INK2)
-        d.text((x + 110, y), f'{s} ok', font=self.small, fill=GREEN)
-        d.text((x + 170, y), f'{f} fail', font=self.small, fill=RED if f else INK2)
-        d.text((x + 240, y), f'{p} preempted', font=self.small, fill=INK2)
-        y += 20
-    y += 6
-    for line in m['recent'][-3:]:
-      d.text((x, y), line, font=self.tiny, fill=INK2)
-      y += 16
+        cx, cy = x + 225 * (i % 2), y + 16 * (i // 2)
+        d.text((cx, cy), name, font=self.tiny, fill=INK2)
+        d.text((cx + 75, cy), f'{s} ok', font=self.tiny, fill=GREEN)
+        d.text((cx + 125, cy), f'{f} fail', font=self.tiny, fill=RED if f else INK2)
+        if p:
+          d.text((cx + 170, cy), f'{p} cut', font=self.tiny, fill=INK2)
+        i += 1
     if m['end']:
-      d.text((x, self.h - 36), f'EPISODE END: {m["end"].upper()}', font=self.big,
+      d.text((x + 200, 66), f'EPISODE END: {m["end"].upper()}', font=self.mid,
              fill=GREEN if m['end'] == 'paid' else RED)
     return np.asarray(img)
 
@@ -145,6 +158,10 @@ def main():
   ap.add_argument('--seed', type=int, default=1000)
   ap.add_argument('--episode', type=int, default=0)
   ap.add_argument('--length', type=int, default=4500)
+  ap.add_argument('--sticky', type=float, default=0.0, help='as run_scripted.py (its default is 0.1)')
+  ap.add_argument('--booth', type=int, default=0, choices=range(4), help='as run_scripted.py; 1 is job 2')
+  ap.add_argument('--cars', type=int, default=1, choices=range(4), help='as run_scripted.py')
+  ap.add_argument('--grid', nargs='?', default=None, const='config/nyc_grid.npz', help='as run_scripted.py')
   ap.add_argument('--speed', type=int, default=1, help='keep every Nth step')
   ap.add_argument('--fps', type=int, default=15)
   ap.add_argument('--title', default='OaK WIP: options, RAM termination')
@@ -159,12 +176,18 @@ def main():
   from run_scripted import run_episode
 
   env = GTA1Env(GTA1Config(
-      frameskip=4, episode_steps=args.length, noop_max=30, grayscale=True,
+      frameskip=4, episode_steps=args.length, noop_max=30, sticky_prob=args.sticky, grayscale=True,
       obs_width=64, obs_height=64, frame_stack=1, cash_scale=0, score_scale=0,
       death_penalty=0, distance_scale=0, novelty_scale=0, respawn_distance=0,
       reward_clip=1e9), seed=args.seed, render_mode='rgb_array')
   env.set_boot_states([args.start])
-  mgr = ScriptedManager(ram=env.ram, take_cars=False)
+  roadmap = walkmap = None
+  if args.grid:
+    from roadmap import Roadmap
+    roadmap = Roadmap.from_grid(args.grid)
+    walkmap = Roadmap.from_grid(args.grid, walk=True)
+  mgr = ScriptedManager(roadmap=roadmap, walkmap=walkmap, ram=env.ram if args.cars else None,
+                        take_cars='job' if args.cars == 3 else args.cars > 1, booth=args.booth)
   for _ in range(args.episode):
     run_episode(env, mgr, args.length)
 
@@ -180,14 +203,13 @@ def main():
   obs, info = env.reset()
   mgr.reset(info)
   n = ee = 0
-  seen_log = 0
-  recent = []
   end = None
   last_frame = None
   score0 = int(info.get('score', 0))
   while True:
     a = mgr.act(info)
     obs, _, dead, trunc, info = env.step(a)
+    a = mgr.executed(env._last_action)   # sticky actions may repeat the last
     n += 1
     ee += a == ENTER_EXIT
     st = read(info)
@@ -198,9 +220,6 @@ def main():
     tally = {}
     for nm, _, status, _ in mgr.log:
       tally[f'{nm}_{status}'] = tally.get(f'{nm}_{status}', 0) + 1
-    for nm, g, status, k in mgr.log[seen_log:]:
-      recent.append(f't{n}: {nm} -> {status} after {k} steps')
-    seen_log = len(mgr.log)
     goal = mgr.goal_of(st)
     m = dict(
         t=n, a=a, pos=(round(st['x']), round(st['y'])), mode=st['mode'],
@@ -212,9 +231,9 @@ def main():
         masked=14 - len(opt.allowed) if opt else 0,
         target_dist=math.dist((st['x'], st['y']), goal),
         waypoints=max(len(mgr.plan) - 1, 0), score=st['score'] - score0,
-        enter_exit=ee, tally=tally, recent=recent, end=end,
+        enter_exit=ee, tally=tally, end=end,
         length_hint=args.length // 2)
-    mfile.write(json.dumps({k: v for k, v in m.items() if k != 'recent'}) + '\n')
+    mfile.write(json.dumps(m) + '\n')
     if n % args.speed == 0 or end:
       game = cv2.resize(env.render(), (gw, gh), interpolation=cv2.INTER_NEAREST)
       side = panel.draw(m, mgr)
