@@ -118,7 +118,7 @@ before and after the other jobs of chapter 7.
 
 ## TL;DR: can it do the job?
 
-Status on 2026-12-17.
+Status on 2026-12-18.
 
 | agent | job 1, all four starts | job 1 from the opening | job 2 from the opening |
 |---|---|---|---|
