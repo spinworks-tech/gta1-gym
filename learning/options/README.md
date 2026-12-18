@@ -230,6 +230,10 @@ the park phones, and 61 of 320 job 2 episodes then answered job 1's booth,
 | timeouts / died / arrested, untouched seeds | 40 / 30 / 15 | 13 / 28 / 27 |
 | median steps when delivered, untouched seeds | 5,129 | 5,062 |
 
+![Job 2 outcomes, old walk against the walk fix](fig4_job2_walk_fix.png)
+
+(`walk_chart.py`; "other" is pay for the wrong job or a failed job.)
+
 Job 1: 305/320 against 304/320. As set beforehand, the fix stays because it
 also delivers more on the untouched seeds. It turns timeouts into deliveries,
 but also into deaths and arrests: on the development seeds deaths rose from 53
